@@ -5,7 +5,9 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.withTransaction
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.google.api.client.googleapis.extensions.android.gms.auth.GoogleAccountCredential
-import com.google.api.client.http.FileContent
+import com.google.api.client.googleapis.json.GoogleJsonResponseException
+import com.google.api.client.http.ByteArrayContent
+import com.google.api.client.http.HttpRequestInitializer
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
 import com.google.api.services.drive.Drive
@@ -23,11 +25,14 @@ import com.pequecare.data.local.entity.SleepEntity
 import com.pequecare.data.local.entity.TemperatureRecordEntity
 import com.pequecare.util.WhoGrowthStandards
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Collections
@@ -36,7 +41,7 @@ import java.util.Collections
  * Representa una copia individual completa de la ficha médica de un niño/a.
  */
 data class ChildBackupPackage(
-    val version: Int = 1,
+    val version: Int = 2,
     val backupDate: String? = null,
     val profile: ChildProfileEntity? = null,
     val growthRecords: List<GrowthRecordEntity>? = null,
@@ -53,7 +58,7 @@ data class ChildBackupPackage(
  * Representa una copia completa de toda la familia y todos los registros médicos.
  */
 data class FamilyBackupPackage(
-    val version: Int = 1,
+    val version: Int = 2,
     val backupDate: String? = null,
     val profiles: List<ChildProfileEntity>? = null,
     val growthRecords: List<GrowthRecordEntity>? = null,
@@ -75,75 +80,148 @@ data class DriveBackupItem(
     val subtitle: String,
     val date: String,
     val isFullBackup: Boolean,
+    val isEncrypted: Boolean = false,
+    val usesCustomPassphrase: Boolean = false,
     val childId: String? = null,
     val childName: String? = null
 )
 
-class GoogleDriveBackupRepository(private val context: Context) {
+class GoogleDriveBackupRepository(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val cryptoManager = BackupCryptoManager(appContext)
 
     companion object {
-        private const val FAMILY_BACKUP_FILE_NAME = "pequecare_family_backup.json"
-        private const val LEGACY_BACKUP_FILE_NAME = "pequecare_backup.db"
-        private const val MIME_TYPE_JSON = "application/json"
+        private const val ENCRYPTED_FAMILY_BACKUP_FILE_NAME = "pequecare_family_backup.enc"
+        private const val LEGACY_JSON_FAMILY_BACKUP_FILE_NAME = "pequecare_family_backup.json"
+        private const val LEGACY_DB_BACKUP_FILE_NAME = "pequecare_backup.db"
+
+        private const val MIME_TYPE_ENCRYPTED = "application/octet-stream"
         private const val APP_DATA_FOLDER = "appDataFolder"
+        private const val CONNECT_TIMEOUT_MS = 20_000
+        private const val READ_TIMEOUT_MS = 30_000
+        private const val MAX_RETRY_ATTEMPTS = 3
+
+        private val SHARED_GSON: Gson = Gson()
+        private val BACKUP_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
     }
 
     /**
-     * Inicializa el cliente de Google Drive REST API utilizando la cuenta de Google Sign-In.
+     * Construye el cliente de Google Drive REST API con TLS estricto (NetHttpTransport),
+     * timeouts controlados y compresión en transporte.
      */
     private fun getDriveService(account: GoogleSignInAccount): Drive {
         val credential = GoogleAccountCredential.usingOAuth2(
-            context,
+            appContext,
             Collections.singleton(DriveScopes.DRIVE_APPDATA)
         ).apply {
             selectedAccount = account.account
         }
 
+        val timeoutInitializer = HttpRequestInitializer { request ->
+            credential.initialize(request)
+            request.connectTimeout = CONNECT_TIMEOUT_MS
+            request.readTimeout = READ_TIMEOUT_MS
+            request.numberOfRetries = 2
+        }
+
         return Drive.Builder(
             NetHttpTransport(),
             GsonFactory.getDefaultInstance(),
-            credential
-        ).setApplicationName("PequeCare").build()
+            timeoutInitializer
+        ).setApplicationName("PequeCare-E2EE").build()
+    }
+
+    private fun resolveAccountIdentifier(account: GoogleSignInAccount): String {
+        return account.email?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+            ?: account.id?.trim()?.takeIf { it.isNotBlank() }
+            ?: account.account?.name?.trim()?.lowercase()
+            ?: "pequecare-default-account"
     }
 
     /**
-     * Lista todas las copias de seguridad disponibles en la carpeta AppData de Google Drive.
+     * Ejecuta operaciones de red con reintentos exponenciales ante fallos transitorios.
+     */
+    private suspend fun <T> executeWithRetry(block: () -> T): T {
+        var lastError: Exception? = null
+        for (attempt in 0 until MAX_RETRY_ATTEMPTS) {
+            try {
+                return block()
+            } catch (e: GoogleJsonResponseException) {
+                val code = e.statusCode
+                if (code in 500..599 || code == 429) {
+                    lastError = e
+                    delay(600L * (attempt + 1))
+                } else {
+                    throw e
+                }
+            } catch (e: IOException) {
+                lastError = e
+                delay(600L * (attempt + 1))
+            }
+        }
+        throw lastError ?: IOException("No se pudo completar la operación en Google Drive.")
+    }
+
+    /**
+     * Lista todas las copias de seguridad disponibles en la carpeta privada AppData de Google Drive.
      */
     suspend fun listAvailableBackups(
         account: GoogleSignInAccount
     ): Result<List<DriveBackupItem>> = withContext(Dispatchers.IO) {
         try {
             val driveService = getDriveService(account)
-            val result = driveService.files().list()
-                .setSpaces(APP_DATA_FOLDER)
-                .setQ("'$APP_DATA_FOLDER' in parents and trashed = false")
-                .setFields("files(id, name, description, modifiedTime, size)")
-                .execute()
+            val result = executeWithRetry {
+                driveService.files().list()
+                    .setSpaces(APP_DATA_FOLDER)
+                    .setQ("'$APP_DATA_FOLDER' in parents and trashed = false")
+                    .setFields("files(id, name, description, modifiedTime, size, appProperties)")
+                    .setOrderBy("modifiedTime desc")
+                    .execute()
+            }
 
             val items = mutableListOf<DriveBackupItem>()
             result.files?.forEach { file ->
                 val name = file.name ?: ""
                 val modDate = file.modifiedTime?.toStringRfc3339()?.take(10) ?: "Fecha desconocida"
-                if (name == FAMILY_BACKUP_FILE_NAME || name == LEGACY_BACKUP_FILE_NAME || name.startsWith("pequecare_family") || name.startsWith("pequecare_backup")) {
+                val props = file.appProperties ?: emptyMap()
+                val isEncrypted = name.endsWith(".enc") || props["enc"] == "aes256gcm"
+                val usesCustomPass = props["keyMode"] == "custom"
+                val encBadge = when {
+                    usesCustomPass -> "Cifrado AES-256 (Clave Maestra)"
+                    isEncrypted -> "Cifrado AES-256"
+                    else -> "Formato anterior sin cifrar"
+                }
+
+                if (name == ENCRYPTED_FAMILY_BACKUP_FILE_NAME ||
+                    name == LEGACY_JSON_FAMILY_BACKUP_FILE_NAME ||
+                    name == LEGACY_DB_BACKUP_FILE_NAME ||
+                    name.startsWith("pequecare_family") ||
+                    name.startsWith("pequecare_backup")
+                ) {
                     items.add(
                         DriveBackupItem(
                             fileId = file.id,
-                            title = "📦 Copia Completa Familiar",
-                            subtitle = file.description ?: "Base de datos familiar ($modDate)",
+                            title = "Copia Completa Familiar",
+                            subtitle = "${file.description ?: "Respaldo familiar ($modDate)"} • $encBadge",
                             date = modDate,
-                            isFullBackup = true
+                            isFullBackup = true,
+                            isEncrypted = isEncrypted,
+                            usesCustomPassphrase = usesCustomPass
                         )
                     )
                 } else if (name.startsWith("pequecare_child_")) {
-                    val childName = file.description?.substringBefore(" •") ?: "Niño/a"
+                    val childLabel = file.description?.substringBefore(" •")?.ifBlank { "Perfil individual" } ?: "Perfil individual"
                     items.add(
                         DriveBackupItem(
                             fileId = file.id,
-                            title = "🧒 Ficha Individual: $childName",
-                            subtitle = file.description ?: "Ficha médica individual ($modDate)",
+                            title = "Ficha Individual: $childLabel",
+                            subtitle = "${file.description ?: "Ficha médica ($modDate)"} • $encBadge",
                             date = modDate,
                             isFullBackup = false,
-                            childName = childName
+                            isEncrypted = isEncrypted,
+                            usesCustomPassphrase = usesCustomPass,
+                            childName = childLabel
                         )
                     )
                 }
@@ -156,191 +234,257 @@ class GoogleDriveBackupRepository(private val context: Context) {
     }
 
     /**
-     * Sube una copia familiar completa en formato JSON a Google Drive.
+     * Genera un snapshot atómico de Room, lo comprime (GZIP) y lo cifra con AES-256-GCM en memoria
+     * (sin dejar datos médicos en claro en disco) antes de subirlo a Google Drive AppData.
      */
     suspend fun uploadDatabaseBackup(
         account: GoogleSignInAccount,
-        roomDatabase: PequeCareDatabase
+        roomDatabase: PequeCareDatabase,
+        customPassphraseOverride: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
-            val profiles = roomDatabase.childProfileDao().getAllChildProfilesOnce()
-            val growth = roomDatabase.growthRecordDao().getAllRecordsOnce()
-            val meds = roomDatabase.medicationTreatmentDao().getAllRecordsOnce()
-            val doseLogs = roomDatabase.doseLogDao().getAllRecordsOnce()
-            val appointments = roomDatabase.medicalAppointmentDao().getAllRecordsOnce()
-            val temps = roomDatabase.temperatureRecordDao().getAllRecordsOnce()
-            val sleeps = roomDatabase.sleepDao().getAllRecordsOnce()
-            val meals = roomDatabase.mealDao().getAllRecordsOnce()
-            val activities = roomDatabase.activityDao().getAllRecordsOnce()
+            val backupPackage = roomDatabase.withTransaction {
+                coroutineScope {
+                    val profiles = async { roomDatabase.childProfileDao().getAllChildProfilesOnce() }
+                    val growth = async { roomDatabase.growthRecordDao().getAllRecordsOnce() }
+                    val meds = async { roomDatabase.medicationTreatmentDao().getAllRecordsOnce() }
+                    val doseLogs = async { roomDatabase.doseLogDao().getAllRecordsOnce() }
+                    val appointments = async { roomDatabase.medicalAppointmentDao().getAllRecordsOnce() }
+                    val temps = async { roomDatabase.temperatureRecordDao().getAllRecordsOnce() }
+                    val sleeps = async { roomDatabase.sleepDao().getAllRecordsOnce() }
+                    val meals = async { roomDatabase.mealDao().getAllRecordsOnce() }
+                    val activities = async { roomDatabase.activityDao().getAllRecordsOnce() }
 
-            val nowStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-            val backupPackage = FamilyBackupPackage(
-                version = 1,
-                backupDate = nowStr,
-                profiles = profiles,
-                growthRecords = growth,
-                medications = meds,
-                doseLogs = doseLogs,
-                appointments = appointments,
-                temperatures = temps,
-                sleepRecords = sleeps,
-                mealRecords = meals,
-                activityRecords = activities
-            )
-
-            val jsonString = Gson().toJson(backupPackage)
-            val tempFile = File(context.cacheDir, "family_backup_upload.json")
-            tempFile.writeText(jsonString)
-
-            val driveService = getDriveService(account)
-            val existingFileId = findFamilyBackupFileId(driveService) ?: findLegacyBackupFileId(driveService)
-            val mediaContent = FileContent(MIME_TYPE_JSON, tempFile)
-            val desc = "Copia familiar completa (${profiles.size} peques) • $nowStr"
-
-            val resultId = if (existingFileId != null) {
-                val fileMetadata = com.google.api.services.drive.model.File().apply {
-                    name = FAMILY_BACKUP_FILE_NAME
-                    description = desc
+                    FamilyBackupPackage(
+                        version = 2,
+                        backupDate = LocalDateTime.now().format(BACKUP_DATE_FORMATTER),
+                        profiles = profiles.await(),
+                        growthRecords = growth.await(),
+                        medications = meds.await(),
+                        doseLogs = doseLogs.await(),
+                        appointments = appointments.await(),
+                        temperatures = temps.await(),
+                        sleepRecords = sleeps.await(),
+                        mealRecords = meals.await(),
+                        activityRecords = activities.await()
+                    )
                 }
-                val updatedFile = driveService.files().update(existingFileId, fileMetadata, mediaContent).execute()
-                updatedFile.id
-            } else {
-                val fileMetadata = com.google.api.services.drive.model.File().apply {
-                    name = FAMILY_BACKUP_FILE_NAME
-                    description = desc
-                    parents = Collections.singletonList(APP_DATA_FOLDER)
-                }
-                val createdFile = driveService.files().create(fileMetadata, mediaContent)
-                    .setFields("id")
-                    .execute()
-                createdFile.id
             }
 
-            tempFile.delete()
-            android.util.Log.d("DriveBackup", "Respaldo familiar subido exitosamente. File ID: $resultId")
+            val jsonString = SHARED_GSON.toJson(backupPackage)
+            val effectivePassphrase = customPassphraseOverride ?: cryptoManager.getStoredCustomPassphrase()
+            val encryptedBytes = cryptoManager.encryptBackup(
+                plainJson = jsonString,
+                accountIdentifier = resolveAccountIdentifier(account),
+                customPassphrase = effectivePassphrase
+            )
+
+            val driveService = getDriveService(account)
+            val existingEncryptedId = findFileIdByName(driveService, ENCRYPTED_FAMILY_BACKUP_FILE_NAME)
+            val mediaContent = ByteArrayContent(MIME_TYPE_ENCRYPTED, encryptedBytes)
+            val count = backupPackage.profiles?.size ?: 0
+            val desc = "Respaldo familiar cifrado ($count ${if (count == 1) "perfil" else "perfiles"}) • ${backupPackage.backupDate}"
+            val metadataProps = mapOf(
+                "enc" to "aes256gcm",
+                "keyMode" to if (!effectivePassphrase.isNullOrBlank()) "custom" else "account",
+                "schemaVersion" to "3"
+            )
+
+            val resultId = executeWithRetry {
+                if (existingEncryptedId != null) {
+                    val fileMetadata = com.google.api.services.drive.model.File().apply {
+                        name = ENCRYPTED_FAMILY_BACKUP_FILE_NAME
+                        description = desc
+                        appProperties = metadataProps
+                    }
+                    driveService.files().update(existingEncryptedId, fileMetadata, mediaContent).execute().id
+                } else {
+                    val fileMetadata = com.google.api.services.drive.model.File().apply {
+                        name = ENCRYPTED_FAMILY_BACKUP_FILE_NAME
+                        description = desc
+                        appProperties = metadataProps
+                        parents = Collections.singletonList(APP_DATA_FOLDER)
+                    }
+                    driveService.files().create(fileMetadata, mediaContent)
+                        .setFields("id")
+                        .execute().id
+                }
+            }
+
+            // Eliminar copia legacy en texto plano (.json) una vez que la copia cifrada se guardó correctamente
+            runCatching {
+                val legacyJsonId = findFileIdByName(driveService, LEGACY_JSON_FAMILY_BACKUP_FILE_NAME)
+                if (legacyJsonId != null && legacyJsonId != resultId) {
+                    driveService.files().delete(legacyJsonId).execute()
+                }
+            }
+
+            android.util.Log.d(
+                "DriveBackup",
+                "Respaldo familiar cifrado (AES-256-GCM + GZIP, ${encryptedBytes.size} bytes) subido. File ID: $resultId"
+            )
             Result.success(resultId)
         } catch (e: Exception) {
-            android.util.Log.e("DriveBackup", "Error al subir respaldo familiar a Google Drive", e)
+            android.util.Log.e("DriveBackup", "Error al subir respaldo familiar cifrado a Google Drive", e)
             Result.failure(e)
         }
     }
 
     /**
-     * Sube una copia individual de la ficha completa de un niño en formato JSON a Google Drive.
+     * Sube una copia individual cifrada (AES-256-GCM + GZIP) de la ficha de un niño a Google Drive.
      */
     suspend fun uploadChildBackup(
         account: GoogleSignInAccount,
         roomDatabase: PequeCareDatabase,
-        child: ChildProfileEntity
+        child: ChildProfileEntity,
+        customPassphraseOverride: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
-            val growth = roomDatabase.growthRecordDao().getAllGrowthRecordsOnce(child.id)
-            val meds = roomDatabase.medicationTreatmentDao().getAllMedicationsOnce(child.id)
-            val doseLogs = roomDatabase.doseLogDao().getDoseLogsForTreatmentsOnce(meds.map { it.id })
-            val appointments = roomDatabase.medicalAppointmentDao().getAppointmentsOnce(child.id)
-            val temps = roomDatabase.temperatureRecordDao().getTemperatureRecordsOnce(child.id)
-            val sleeps = roomDatabase.sleepDao().getSleepRecordsOnce(child.id)
-            val meals = roomDatabase.mealDao().getMealRecordsOnce(child.id)
-            val activities = roomDatabase.activityDao().getActivityRecordsOnce(child.id)
+            val backupPackage = roomDatabase.withTransaction {
+                val meds = roomDatabase.medicationTreatmentDao().getAllMedicationsOnce(child.id)
+                coroutineScope {
+                    val growth = async { roomDatabase.growthRecordDao().getAllGrowthRecordsOnce(child.id) }
+                    val doseLogs = async {
+                        if (meds.isEmpty()) emptyList()
+                        else roomDatabase.doseLogDao().getDoseLogsForTreatmentsOnce(meds.map { it.id })
+                    }
+                    val appointments = async { roomDatabase.medicalAppointmentDao().getAppointmentsOnce(child.id) }
+                    val temps = async { roomDatabase.temperatureRecordDao().getTemperatureRecordsOnce(child.id) }
+                    val sleeps = async { roomDatabase.sleepDao().getSleepRecordsOnce(child.id) }
+                    val meals = async { roomDatabase.mealDao().getMealRecordsOnce(child.id) }
+                    val activities = async { roomDatabase.activityDao().getActivityRecordsOnce(child.id) }
 
-            val nowStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-            val backupPackage = ChildBackupPackage(
-                version = 1,
-                backupDate = nowStr,
-                profile = child,
-                growthRecords = growth,
-                medications = meds,
-                doseLogs = doseLogs,
-                appointments = appointments,
-                temperatures = temps,
-                sleepRecords = sleeps,
-                mealRecords = meals,
-                activityRecords = activities
-            )
-
-            val jsonString = Gson().toJson(backupPackage)
-            val tempFile = File(context.cacheDir, "child_backup_${child.id}.json")
-            tempFile.writeText(jsonString)
-
-            val driveService = getDriveService(account)
-            val fileName = "pequecare_child_${child.id}.json"
-            val existingFileId = findFileIdByName(driveService, fileName)
-
-            val mediaContent = FileContent(MIME_TYPE_JSON, tempFile)
-            val desc = "${child.name} ${child.lastName}".trim() + " • $nowStr"
-
-            val resultId = if (existingFileId != null) {
-                val fileMetadata = com.google.api.services.drive.model.File().apply {
-                    description = desc
+                    ChildBackupPackage(
+                        version = 2,
+                        backupDate = LocalDateTime.now().format(BACKUP_DATE_FORMATTER),
+                        profile = child,
+                        growthRecords = growth.await(),
+                        medications = meds,
+                        doseLogs = doseLogs.await(),
+                        appointments = appointments.await(),
+                        temperatures = temps.await(),
+                        sleepRecords = sleeps.await(),
+                        mealRecords = meals.await(),
+                        activityRecords = activities.await()
+                    )
                 }
-                val updated = driveService.files().update(existingFileId, fileMetadata, mediaContent).execute()
-                updated.id
-            } else {
-                val fileMetadata = com.google.api.services.drive.model.File().apply {
-                    name = fileName
-                    description = desc
-                    parents = Collections.singletonList(APP_DATA_FOLDER)
-                }
-                val created = driveService.files().create(fileMetadata, mediaContent)
-                    .setFields("id")
-                    .execute()
-                created.id
             }
 
-            tempFile.delete()
-            android.util.Log.d("DriveBackup", "Ficha de ${child.name} subida a Drive. File ID: $resultId")
+            val jsonString = SHARED_GSON.toJson(backupPackage)
+            val effectivePassphrase = customPassphraseOverride ?: cryptoManager.getStoredCustomPassphrase()
+            val encryptedBytes = cryptoManager.encryptBackup(
+                plainJson = jsonString,
+                accountIdentifier = resolveAccountIdentifier(account),
+                customPassphrase = effectivePassphrase
+            )
+
+            val driveService = getDriveService(account)
+            val fileName = "pequecare_child_${child.id}.enc"
+            val legacyFileName = "pequecare_child_${child.id}.json"
+            val existingFileId = findFileIdByName(driveService, fileName)
+
+            val mediaContent = ByteArrayContent(MIME_TYPE_ENCRYPTED, encryptedBytes)
+            // Minimizar PII en metadatos: solo primer nombre y fecha
+            val desc = "${child.name.trim()} • ${backupPackage.backupDate}"
+            val metadataProps = mapOf(
+                "enc" to "aes256gcm",
+                "keyMode" to if (!effectivePassphrase.isNullOrBlank()) "custom" else "account",
+                "schemaVersion" to "3"
+            )
+
+            val resultId = executeWithRetry {
+                if (existingFileId != null) {
+                    val fileMetadata = com.google.api.services.drive.model.File().apply {
+                        description = desc
+                        appProperties = metadataProps
+                    }
+                    driveService.files().update(existingFileId, fileMetadata, mediaContent).execute().id
+                } else {
+                    val fileMetadata = com.google.api.services.drive.model.File().apply {
+                        name = fileName
+                        description = desc
+                        appProperties = metadataProps
+                        parents = Collections.singletonList(APP_DATA_FOLDER)
+                    }
+                    driveService.files().create(fileMetadata, mediaContent)
+                        .setFields("id")
+                        .execute().id
+                }
+            }
+
+            // Limpiar copia individual sin cifrar legacy si existía
+            runCatching {
+                val legacyId = findFileIdByName(driveService, legacyFileName)
+                if (legacyId != null && legacyId != resultId) {
+                    driveService.files().delete(legacyId).execute()
+                }
+            }
+
+            android.util.Log.d(
+                "DriveBackup",
+                "Ficha individual cifrada (${encryptedBytes.size} bytes) subida a Drive. File ID: $resultId"
+            )
             Result.success(resultId)
         } catch (e: Exception) {
-            android.util.Log.e("DriveBackup", "Error al respaldar niño individual", e)
+            android.util.Log.e("DriveBackup", "Error al respaldar niño individual cifrado", e)
             Result.failure(e)
         }
     }
 
     /**
-     * Descarga e importa la copia de seguridad completa familiar desde Google Drive usando Room.
-     * Es compatible tanto con el nuevo formato JSON como con archivos SQLite (.db) de versiones previas.
+     * Descarga en memoria y restaura la copia completa familiar desde Google Drive.
+     * Soporta automáticamente:
+     * 1) Nuevo formato cifrado AES-256-GCM + GZIP (.enc)
+     * 2) Formato JSON plano legacy (.json)
+     * 3) Formato binario SQLite legacy (.db)
      */
     suspend fun downloadDatabaseBackup(
         account: GoogleSignInAccount,
         roomDatabase: PequeCareDatabase,
-        targetFileId: String? = null
+        targetFileId: String? = null,
+        customPassphrase: String? = null
     ): Result<List<ChildProfileEntity>> = withContext(Dispatchers.IO) {
         try {
             val driveService = getDriveService(account)
 
-            val fileId = targetFileId ?: findFamilyBackupFileId(driveService) ?: findLegacyBackupFileId(driveService)
+            val fileId = targetFileId
+                ?: findFileIdByName(driveService, ENCRYPTED_FAMILY_BACKUP_FILE_NAME)
+                ?: findFileIdByName(driveService, LEGACY_JSON_FAMILY_BACKUP_FILE_NAME)
+                ?: findFileIdByName(driveService, LEGACY_DB_BACKUP_FILE_NAME)
                 ?: return@withContext Result.failure(Exception("No se encontró ningún respaldo en Google Drive."))
 
-            val tempDownloadFile = File(context.cacheDir, "pequecare_download.tmp")
-            FileOutputStream(tempDownloadFile).use { outputStream ->
-                driveService.files().get(fileId).executeMediaAndDownloadTo(outputStream)
-            }
-
-            if (!tempDownloadFile.exists() || tempDownloadFile.length() == 0L) {
-                tempDownloadFile.delete()
+            val downloadedBytes = downloadFileBytes(driveService, fileId)
+            if (downloadedBytes.isEmpty()) {
                 return@withContext Result.failure(Exception("El archivo descargado de Google Drive está vacío o dañado."))
             }
 
-            // Detectar si el archivo es un archivo binario SQLite (header "SQLite format 3")
-            val headerBytes = ByteArray(16)
-            val isSqlite = try {
-                FileInputStream(tempDownloadFile).use { it.read(headerBytes) }
-                String(headerBytes, Charsets.US_ASCII).startsWith("SQLite format 3")
-            } catch (e: Exception) {
-                false
+            // 1. Detectar paquete cifrado PQCE (AES-256-GCM + GZIP)
+            if (cryptoManager.isEncryptedPayload(downloadedBytes)) {
+                val decryptedJson = cryptoManager.decryptBackup(
+                    encryptedData = downloadedBytes,
+                    accountIdentifier = resolveAccountIdentifier(account),
+                    customPassphrase = customPassphrase ?: cryptoManager.getStoredCustomPassphrase()
+                )
+                return@withContext restoreFromJsonContent(decryptedJson, roomDatabase)
             }
 
-            val result = if (isSqlite) {
-                android.util.Log.d("DriveBackup", "Detectado respaldo en formato binario SQLite legacy.")
-                restoreFromSqliteDatabase(tempDownloadFile, roomDatabase)
-            } else {
-                android.util.Log.d("DriveBackup", "Detectado respaldo en formato JSON.")
-                val jsonContent = tempDownloadFile.readText(Charsets.UTF_8)
-                restoreFromJsonContent(jsonContent, roomDatabase)
+            // 2. Detectar archivo SQLite legacy ("SQLite format 3")
+            val isSqlite = downloadedBytes.size >= 16 &&
+                String(downloadedBytes, 0, 16, Charsets.US_ASCII).startsWith("SQLite format 3")
+
+            if (isSqlite) {
+                val tempDbFile = File.createTempFile("pequecare_legacy_", ".db", appContext.cacheDir)
+                return@withContext try {
+                    FileOutputStream(tempDbFile).use { it.write(downloadedBytes) }
+                    restoreFromSqliteDatabase(tempDbFile, roomDatabase)
+                } finally {
+                    tempDbFile.delete()
+                }
             }
 
-            tempDownloadFile.delete()
-            result
+            // 3. Fallback: JSON plano legacy
+            val jsonContent = String(downloadedBytes, Charsets.UTF_8)
+            restoreFromJsonContent(jsonContent, roomDatabase)
         } catch (e: Exception) {
             android.util.Log.e("DriveBackup", "Error al restaurar respaldo de Google Drive", e)
             Result.failure(e)
@@ -349,23 +493,32 @@ class GoogleDriveBackupRepository(private val context: Context) {
 
     /**
      * Descarga e importa una ficha individual de un niño desde Google Drive sin borrar los datos existentes.
+     * Soporta tanto fichas cifradas (.enc) como fichas JSON legacy (.json).
      */
     suspend fun downloadChildBackup(
         account: GoogleSignInAccount,
         fileId: String,
-        roomDatabase: PequeCareDatabase
+        roomDatabase: PequeCareDatabase,
+        customPassphrase: String? = null
     ): Result<ChildProfileEntity> = withContext(Dispatchers.IO) {
         try {
             val driveService = getDriveService(account)
-            val tempFile = File(context.cacheDir, "downloaded_child.json")
-            FileOutputStream(tempFile).use { os ->
-                driveService.files().get(fileId).executeMediaAndDownloadTo(os)
+            val downloadedBytes = downloadFileBytes(driveService, fileId)
+            if (downloadedBytes.isEmpty()) {
+                return@withContext Result.failure(Exception("El archivo descargado de Google Drive está vacío."))
             }
 
-            val jsonString = tempFile.readText(Charsets.UTF_8)
-            tempFile.delete()
+            val jsonString = if (cryptoManager.isEncryptedPayload(downloadedBytes)) {
+                cryptoManager.decryptBackup(
+                    encryptedData = downloadedBytes,
+                    accountIdentifier = resolveAccountIdentifier(account),
+                    customPassphrase = customPassphrase ?: cryptoManager.getStoredCustomPassphrase()
+                )
+            } else {
+                String(downloadedBytes, Charsets.UTF_8)
+            }
 
-            val pkg = Gson().fromJson(jsonString, ChildBackupPackage::class.java)
+            val pkg = SHARED_GSON.fromJson(jsonString, ChildBackupPackage::class.java)
                 ?: return@withContext Result.failure(Exception("Archivo de respaldo de niño corrupto o no válido."))
 
             val child = pkg.profile
@@ -394,11 +547,19 @@ class GoogleDriveBackupRepository(private val context: Context) {
                 if (activities.isNotEmpty()) roomDatabase.activityDao().insertAll(activities)
             }
 
-            android.util.Log.d("DriveBackup", "Ficha individual de ${child.name} restaurada con éxito.")
+            android.util.Log.d("DriveBackup", "Ficha individual restaurada con éxito.")
             Result.success(child)
         } catch (e: Exception) {
             android.util.Log.e("DriveBackup", "Error restaurando ficha individual de niño", e)
             Result.failure(e)
+        }
+    }
+
+    private suspend fun downloadFileBytes(driveService: Drive, fileId: String): ByteArray {
+        return executeWithRetry {
+            val baos = ByteArrayOutputStream()
+            driveService.files().get(fileId).executeMediaAndDownloadTo(baos)
+            baos.toByteArray()
         }
     }
 
@@ -411,9 +572,8 @@ class GoogleDriveBackupRepository(private val context: Context) {
             return Result.failure(Exception("El archivo descargado no tiene estructura JSON válida."))
         }
 
-        // Intento 1: Paquete familiar completo
         val familyPkg = try {
-            Gson().fromJson(trimmed, FamilyBackupPackage::class.java)
+            SHARED_GSON.fromJson(trimmed, FamilyBackupPackage::class.java)
         } catch (e: Exception) {
             android.util.Log.w("DriveBackup", "Fallo al deserializar FamilyBackupPackage", e)
             null
@@ -434,43 +594,24 @@ class GoogleDriveBackupRepository(private val context: Context) {
             val sanitizedGrowth = sanitizeAndAdaptGrowthRecords(growth, profileMap)
 
             roomDatabase.withTransaction {
-                if (profiles.isNotEmpty()) {
-                    roomDatabase.childProfileDao().upsertAll(profiles)
-                }
-                if (sanitizedGrowth.isNotEmpty()) {
-                    roomDatabase.growthRecordDao().insertAll(sanitizedGrowth)
-                }
-                if (meds.isNotEmpty()) {
-                    roomDatabase.medicationTreatmentDao().insertAll(meds)
-                }
-                if (doseLogs.isNotEmpty()) {
-                    roomDatabase.doseLogDao().insertAll(doseLogs)
-                }
-                if (appts.isNotEmpty()) {
-                    roomDatabase.medicalAppointmentDao().insertAll(appts)
-                }
-                if (temps.isNotEmpty()) {
-                    roomDatabase.temperatureRecordDao().insertAll(temps)
-                }
-                if (sleeps.isNotEmpty()) {
-                    roomDatabase.sleepDao().insertAll(sleeps)
-                }
-                if (meals.isNotEmpty()) {
-                    roomDatabase.mealDao().insertAll(meals)
-                }
-                if (activities.isNotEmpty()) {
-                    roomDatabase.activityDao().insertAll(activities)
-                }
+                if (profiles.isNotEmpty()) roomDatabase.childProfileDao().upsertAll(profiles)
+                if (sanitizedGrowth.isNotEmpty()) roomDatabase.growthRecordDao().insertAll(sanitizedGrowth)
+                if (meds.isNotEmpty()) roomDatabase.medicationTreatmentDao().insertAll(meds)
+                if (doseLogs.isNotEmpty()) roomDatabase.doseLogDao().insertAll(doseLogs)
+                if (appts.isNotEmpty()) roomDatabase.medicalAppointmentDao().insertAll(appts)
+                if (temps.isNotEmpty()) roomDatabase.temperatureRecordDao().insertAll(temps)
+                if (sleeps.isNotEmpty()) roomDatabase.sleepDao().insertAll(sleeps)
+                if (meals.isNotEmpty()) roomDatabase.mealDao().insertAll(meals)
+                if (activities.isNotEmpty()) roomDatabase.activityDao().insertAll(activities)
             }
 
-            android.util.Log.d("DriveBackup", "Base familiar JSON restaurada: ${profiles.size} peques")
+            android.util.Log.d("DriveBackup", "Base familiar restaurada: ${profiles.size} perfiles")
             return Result.success(profiles)
         }
 
-        // Intento 2: Ficha individual
         val singlePkg = try {
-            Gson().fromJson(trimmed, ChildBackupPackage::class.java)
-        } catch (e: Exception) {
+            SHARED_GSON.fromJson(trimmed, ChildBackupPackage::class.java)
+        } catch (_: Exception) {
             null
         }
 
@@ -504,7 +645,7 @@ class GoogleDriveBackupRepository(private val context: Context) {
         return Result.failure(Exception("El archivo descargado no coincide con el formato de respaldo."))
     }
 
-    private fun restoreFromSqliteDatabase(
+    private suspend fun restoreFromSqliteDatabase(
         dbFile: File,
         roomDatabase: PequeCareDatabase
     ): Result<List<ChildProfileEntity>> {
@@ -526,7 +667,6 @@ class GoogleDriveBackupRepository(private val context: Context) {
             val mealsList = mutableListOf<MealEntity>()
             val activitiesList = mutableListOf<ActivityEntity>()
 
-            // 1. child_profiles
             if (tableExists(sqliteDb, "child_profiles")) {
                 sqliteDb.rawQuery("SELECT * FROM child_profiles", null).use { c ->
                     val idIdx = c.getColumnIndex("id")
@@ -567,7 +707,6 @@ class GoogleDriveBackupRepository(private val context: Context) {
                 }
             }
 
-            // 2. growth_records
             if (tableExists(sqliteDb, "growth_records")) {
                 sqliteDb.rawQuery("SELECT * FROM growth_records", null).use { c ->
                     val idIdx = c.getColumnIndex("id")
@@ -618,7 +757,6 @@ class GoogleDriveBackupRepository(private val context: Context) {
                 }
             }
 
-            // 3. medication_treatments
             if (tableExists(sqliteDb, "medication_treatments")) {
                 sqliteDb.rawQuery("SELECT * FROM medication_treatments", null).use { c ->
                     val idIdx = c.getColumnIndex("id")
@@ -669,7 +807,6 @@ class GoogleDriveBackupRepository(private val context: Context) {
                 }
             }
 
-            // 4. dose_logs
             if (tableExists(sqliteDb, "dose_logs")) {
                 sqliteDb.rawQuery("SELECT * FROM dose_logs", null).use { c ->
                     val idIdx = c.getColumnIndex("id")
@@ -696,7 +833,6 @@ class GoogleDriveBackupRepository(private val context: Context) {
                 }
             }
 
-            // 5. medical_appointments
             if (tableExists(sqliteDb, "medical_appointments")) {
                 sqliteDb.rawQuery("SELECT * FROM medical_appointments", null).use { c ->
                     val idIdx = c.getColumnIndex("id")
@@ -731,7 +867,6 @@ class GoogleDriveBackupRepository(private val context: Context) {
                 }
             }
 
-            // 6. temperature_records
             if (tableExists(sqliteDb, "temperature_records")) {
                 sqliteDb.rawQuery("SELECT * FROM temperature_records", null).use { c ->
                     val idIdx = c.getColumnIndex("id")
@@ -762,7 +897,6 @@ class GoogleDriveBackupRepository(private val context: Context) {
                 }
             }
 
-            // 7. sleep_records
             if (tableExists(sqliteDb, "sleep_records")) {
                 sqliteDb.rawQuery("SELECT * FROM sleep_records", null).use { c ->
                     val idIdx = c.getColumnIndex("id")
@@ -795,7 +929,6 @@ class GoogleDriveBackupRepository(private val context: Context) {
                 }
             }
 
-            // 8. meal_records
             if (tableExists(sqliteDb, "meal_records")) {
                 sqliteDb.rawQuery("SELECT * FROM meal_records", null).use { c ->
                     val idIdx = c.getColumnIndex("id")
@@ -828,7 +961,6 @@ class GoogleDriveBackupRepository(private val context: Context) {
                 }
             }
 
-            // 9. activity_records
             if (tableExists(sqliteDb, "activity_records")) {
                 sqliteDb.rawQuery("SELECT * FROM activity_records", null).use { c ->
                     val idIdx = c.getColumnIndex("id")
@@ -863,25 +995,22 @@ class GoogleDriveBackupRepository(private val context: Context) {
                 }
             }
 
-            // Inserción limpia en Room
             val profileMap = profiles.associateBy { it.id }
             val sanitizedGrowth = sanitizeAndAdaptGrowthRecords(growthList, profileMap)
 
-            runBlocking {
-                roomDatabase.withTransaction {
-                    if (profiles.isNotEmpty()) roomDatabase.childProfileDao().upsertAll(profiles)
-                    if (sanitizedGrowth.isNotEmpty()) roomDatabase.growthRecordDao().insertAll(sanitizedGrowth)
-                    if (medsList.isNotEmpty()) roomDatabase.medicationTreatmentDao().insertAll(medsList)
-                    if (doseLogsList.isNotEmpty()) roomDatabase.doseLogDao().insertAll(doseLogsList)
-                    if (apptsList.isNotEmpty()) roomDatabase.medicalAppointmentDao().insertAll(apptsList)
-                    if (tempsList.isNotEmpty()) roomDatabase.temperatureRecordDao().insertAll(tempsList)
-                    if (sleepsList.isNotEmpty()) roomDatabase.sleepDao().insertAll(sleepsList)
-                    if (mealsList.isNotEmpty()) roomDatabase.mealDao().insertAll(mealsList)
-                    if (activitiesList.isNotEmpty()) roomDatabase.activityDao().insertAll(activitiesList)
-                }
+            roomDatabase.withTransaction {
+                if (profiles.isNotEmpty()) roomDatabase.childProfileDao().upsertAll(profiles)
+                if (sanitizedGrowth.isNotEmpty()) roomDatabase.growthRecordDao().insertAll(sanitizedGrowth)
+                if (medsList.isNotEmpty()) roomDatabase.medicationTreatmentDao().insertAll(medsList)
+                if (doseLogsList.isNotEmpty()) roomDatabase.doseLogDao().insertAll(doseLogsList)
+                if (apptsList.isNotEmpty()) roomDatabase.medicalAppointmentDao().insertAll(apptsList)
+                if (tempsList.isNotEmpty()) roomDatabase.temperatureRecordDao().insertAll(tempsList)
+                if (sleepsList.isNotEmpty()) roomDatabase.sleepDao().insertAll(sleepsList)
+                if (mealsList.isNotEmpty()) roomDatabase.mealDao().insertAll(mealsList)
+                if (activitiesList.isNotEmpty()) roomDatabase.activityDao().insertAll(activitiesList)
             }
 
-            android.util.Log.d("DriveBackup", "Base SQLite legacy restaurada con éxito: ${profiles.size} peques")
+            android.util.Log.d("DriveBackup", "Base SQLite legacy restaurada con éxito: ${profiles.size} perfiles")
             Result.success(profiles)
         } catch (e: Exception) {
             android.util.Log.e("DriveBackup", "Error extrayendo datos de SQLite legacy", e)
@@ -897,7 +1026,6 @@ class GoogleDriveBackupRepository(private val context: Context) {
     ): List<GrowthRecordEntity> {
         return records.mapNotNull { record ->
             val profile = profiles[record.childId] ?: return@mapNotNull null
-            // Eliminar registros corruptos o en conflicto (peso o talla <= 0)
             if (record.weightKg <= 0.0 || record.heightCm <= 0.0) return@mapNotNull null
 
             val ageMonths = WhoGrowthStandards.calculateAgeMonths(profile.birthDate, record.date)
@@ -929,26 +1057,21 @@ class GoogleDriveBackupRepository(private val context: Context) {
             db.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name=?", arrayOf(tableName)).use {
                 it.count > 0
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
     }
 
-    private fun findFamilyBackupFileId(driveService: Drive): String? {
-        return findFileIdByName(driveService, FAMILY_BACKUP_FILE_NAME)
-    }
-
-    private fun findLegacyBackupFileId(driveService: Drive): String? {
-        return findFileIdByName(driveService, LEGACY_BACKUP_FILE_NAME)
-    }
-
-    private fun findFileIdByName(driveService: Drive, fileName: String): String? {
-        val query = "name = '$fileName' and '$APP_DATA_FOLDER' in parents and trashed = false"
-        val result = driveService.files().list()
-            .setSpaces(APP_DATA_FOLDER)
-            .setQ(query)
-            .setFields("files(id, name)")
-            .execute()
+    private suspend fun findFileIdByName(driveService: Drive, fileName: String): String? {
+        val escapedName = fileName.replace("\\", "\\\\").replace("'", "\\'")
+        val query = "name = '$escapedName' and '$APP_DATA_FOLDER' in parents and trashed = false"
+        val result = executeWithRetry {
+            driveService.files().list()
+                .setSpaces(APP_DATA_FOLDER)
+                .setQ(query)
+                .setFields("files(id, name)")
+                .execute()
+        }
 
         val files = result.files
         return if (!files.isNullOrEmpty()) files[0].id else null

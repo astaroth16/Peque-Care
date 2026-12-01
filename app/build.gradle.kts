@@ -13,8 +13,10 @@ android {
         applicationId = "com.pequecare"
         minSdk = 30 // Android 11+
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 6
+        versionName = "2.0"
+
+        buildConfigField("String", "GITHUB_REPO", "\"astaroth16/Peque-Care\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

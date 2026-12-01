@@ -3,27 +3,30 @@ package com.pequecare.ui.routine
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -44,6 +47,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,8 +56,9 @@ import androidx.compose.ui.unit.dp
 import com.pequecare.data.local.entity.ActivityEntity
 import com.pequecare.data.local.entity.MealEntity
 import com.pequecare.data.local.entity.SleepEntity
+import com.pequecare.ui.theme.AmberAccent
+import com.pequecare.ui.theme.EmeraldSuccess
 import com.pequecare.ui.theme.PastelLavender
-import com.pequecare.ui.theme.PastelLavenderContainer
 
 @Composable
 fun RoutineScreen(
@@ -73,160 +79,172 @@ fun RoutineScreen(
     onDeleteActivityClick: (ActivityEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        val isWideScreen = this.maxWidth > 600.dp
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = if (isWideScreen) 24.dp else 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Cabecera Informativa Maternal
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+        // Cabecera Pediátrica
+        item(key = "header", contentType = "header") {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    Surface(
+                        shape = CircleShape,
+                        color = PastelLavender.copy(alpha = 0.14f),
+                        modifier = Modifier.size(44.dp)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.DateRange,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Rutina Diaria y Descanso",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = "Seguimiento de sueño, alimentación y estimulación",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = PastelLavender,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Rutina Diaria y Descanso",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Seguimiento de sueño, alimentación y estimulación",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
+        }
 
-            // SECCIÓN 1: SUEÑO Y SIESTAS
-            item {
-                SectionHeader(
-                    title = "😴 Sueño y Siestas (${sleepRecords.size})",
+        // SECCIÓN 1: SUEÑO Y SIESTAS
+        item(key = "sec_sleep", contentType = "section_header") {
+            SectionHeader(
+                icon = Icons.Rounded.Bedtime,
+                tint = PastelLavender,
+                title = "Sueño y Siestas (${sleepRecords.size})",
+                onAddClick = onAddSleepClick
+            )
+        }
+
+        if (sleepRecords.isEmpty()) {
+            item(key = "empty_sleep", contentType = "empty_state") {
+                EmptySectionCard(
+                    title = "Sin registros de sueño",
+                    description = "Inicia el contador en tiempo real o registra manualmente las horas de descanso.",
+                    buttonText = "Registrar Sueño",
                     onAddClick = onAddSleepClick
                 )
             }
-
-            if (sleepRecords.isEmpty()) {
-                item {
-                    EmptySectionCard(
-                        title = "Sin registros de sueño",
-                        description = "Inicia el contador en tiempo real o registra manualmente las horas de descanso.",
-                        buttonText = "Registrar Sueño",
-                        onAddClick = onAddSleepClick
-                    )
-                }
-            } else {
-                items(sleepRecords, key = { it.id }) { sleep ->
-                    SleepCard(
-                        sleep = sleep,
-                        onEdit = { onEditSleepClick(sleep) },
-                        onDuplicate = { onDuplicateSleepClick(sleep) },
-                        onDelete = { onDeleteSleepClick(sleep) }
-                    )
-                }
+        } else {
+            items(
+                items = sleepRecords,
+                key = { "sleep_${it.id}" },
+                contentType = { "sleep_card" }
+            ) { sleep ->
+                SleepCard(
+                    sleep = sleep,
+                    onEdit = { onEditSleepClick(sleep) },
+                    onDuplicate = { onDuplicateSleepClick(sleep) },
+                    onDelete = { onDeleteSleepClick(sleep) }
+                )
             }
+        }
 
-            // SECCIÓN 2: ALIMENTACIÓN Y COMIDAS
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                SectionHeader(
-                    title = "🍲 Alimentación (${mealRecords.size})",
+        // SECCIÓN 2: ALIMENTACIÓN Y COMIDAS
+        item(key = "sec_meals", contentType = "section_header") {
+            Spacer(modifier = Modifier.height(4.dp))
+            SectionHeader(
+                icon = Icons.Rounded.Restaurant,
+                tint = AmberAccent,
+                title = "Alimentación (${mealRecords.size})",
+                onAddClick = onAddMealClick
+            )
+        }
+
+        if (mealRecords.isEmpty()) {
+            item(key = "empty_meals", contentType = "empty_state") {
+                EmptySectionCard(
+                    title = "Sin registros de alimentos",
+                    description = "Registra tomas, papillas, almuerzos y cenas junto con el nivel de apetito.",
+                    buttonText = "Añadir Comida",
                     onAddClick = onAddMealClick
                 )
             }
-
-            if (mealRecords.isEmpty()) {
-                item {
-                    EmptySectionCard(
-                        title = "Sin registros de alimentos",
-                        description = "Registra tomas, papillas, almuerzos y cenas junto con el nivel de apetito.",
-                        buttonText = "Añadir Comida",
-                        onAddClick = onAddMealClick
-                    )
-                }
-            } else {
-                items(mealRecords, key = { it.id }) { meal ->
-                    MealCard(
-                        meal = meal,
-                        onEdit = { onEditMealClick(meal) },
-                        onDuplicate = { onDuplicateMealClick(meal) },
-                        onDelete = { onDeleteMealClick(meal) }
-                    )
-                }
+        } else {
+            items(
+                items = mealRecords,
+                key = { "meal_${it.id}" },
+                contentType = { "meal_card" }
+            ) { meal ->
+                MealCard(
+                    meal = meal,
+                    onEdit = { onEditMealClick(meal) },
+                    onDuplicate = { onDuplicateMealClick(meal) },
+                    onDelete = { onDeleteMealClick(meal) }
+                )
             }
+        }
 
-            // SECCIÓN 3: ACTIVIDADES Y DESARROLLO
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                SectionHeader(
-                    title = "🎨 Juegos y Estimulación (${activityRecords.size})",
+        // SECCIÓN 3: ACTIVIDADES Y ESTIMULACIÓN
+        item(key = "sec_acts", contentType = "section_header") {
+            Spacer(modifier = Modifier.height(4.dp))
+            SectionHeader(
+                icon = Icons.Rounded.Palette,
+                tint = EmeraldSuccess,
+                title = "Juegos y Estimulación (${activityRecords.size})",
+                onAddClick = onAddActivityClick
+            )
+        }
+
+        if (activityRecords.isEmpty()) {
+            item(key = "empty_acts", contentType = "empty_state") {
+                EmptySectionCard(
+                    title = "Sin actividades registradas",
+                    description = "Anota paseos, juegos sensoriales, lectura o ejercicios de motricidad.",
+                    buttonText = "Añadir Actividad",
                     onAddClick = onAddActivityClick
                 )
             }
-
-            if (activityRecords.isEmpty()) {
-                item {
-                    EmptySectionCard(
-                        title = "Sin actividades registradas",
-                        description = "Anota paseos, juegos sensoriales, lectura o ejercicios de motricidad.",
-                        buttonText = "Añadir Actividad",
-                        onAddClick = onAddActivityClick
-                    )
-                }
-            } else {
-                items(activityRecords, key = { it.id }) { act ->
-                    ActivityCard(
-                        act = act,
-                        onEdit = { onEditActivityClick(act) },
-                        onDuplicate = { onDuplicateActivityClick(act) },
-                        onDelete = { onDeleteActivityClick(act) }
-                    )
-                }
+        } else {
+            items(
+                items = activityRecords,
+                key = { "act_${it.id}" },
+                contentType = { "activity_card" }
+            ) { act ->
+                ActivityCard(
+                    act = act,
+                    onEdit = { onEditActivityClick(act) },
+                    onDuplicate = { onDuplicateActivityClick(act) },
+                    onDelete = { onDeleteActivityClick(act) }
+                )
             }
+        }
 
-            item {
-                Spacer(modifier = Modifier.height(28.dp))
-            }
+        item(key = "bottom_spacer", contentType = "spacer") {
+            Spacer(modifier = Modifier.height(14.dp))
         }
     }
 }
 
 @Composable
 private fun SectionHeader(
+    icon: ImageVector,
+    tint: Color,
     title: String,
     onAddClick: () -> Unit
 ) {
@@ -235,12 +253,24 @@ private fun SectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.weight(1f)
-        )
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
         FilledTonalIconButton(
             onClick = onAddClick,
             colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -248,7 +278,7 @@ private fun SectionHeader(
                 contentColor = MaterialTheme.colorScheme.primary
             )
         ) {
-            Icon(imageVector = Icons.Default.Add, contentDescription = "Añadir")
+            Icon(imageVector = Icons.Rounded.Add, contentDescription = "Añadir")
         }
     }
 }
@@ -286,10 +316,64 @@ private fun EmptySectionCard(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(imageVector = Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(buttonText, style = MaterialTheme.typography.labelLarge)
             }
+        }
+    }
+}
+
+@Composable
+private fun RoutineOptionsMenu(
+    onEdit: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menuExpanded = true }) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = "Opciones",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false }
+        ) {
+            DropdownMenuItem(
+                leadingIcon = { Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(18.dp)) },
+                text = { Text("Editar") },
+                onClick = {
+                    menuExpanded = false
+                    onEdit()
+                }
+            )
+            DropdownMenuItem(
+                leadingIcon = { Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(18.dp)) },
+                text = { Text("Duplicar") },
+                onClick = {
+                    menuExpanded = false
+                    onDuplicate()
+                }
+            )
+            DropdownMenuItem(
+                leadingIcon = {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                text = { Text("Eliminar", color = MaterialTheme.colorScheme.error) },
+                onClick = {
+                    menuExpanded = false
+                    onDelete()
+                }
+            )
         }
     }
 }
@@ -301,14 +385,12 @@ private fun SleepCard(
     onDuplicate: () -> Unit,
     onDelete: () -> Unit
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
-
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -316,27 +398,46 @@ private fun SleepCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (sleep.type.lowercase() == "noche") "🌙 Sueño Nocturno" else "😴 Siesta",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "📅 ${sleep.date}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = PastelLavender.copy(alpha = 0.14f),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bedtime,
+                                contentDescription = null,
+                                tint = PastelLavender,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = if (sleep.type.lowercase() == "noche") "Sueño Nocturno" else "Siesta",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = sleep.date,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-
-                Spacer(modifier = Modifier.width(8.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = PastelLavenderContainer
+                        color = PastelLavender.copy(alpha = 0.14f)
                     ) {
                         Text(
                             text = sleep.quality.replaceFirstChar { it.uppercase() },
@@ -348,43 +449,7 @@ private fun SleepCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-
-                    Box {
-                        IconButton(onClick = { menuExpanded = true }) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = "Opciones",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("✏️ Editar") },
-                                onClick = {
-                                    menuExpanded = false
-                                    onEdit()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("📋 Duplicar") },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDuplicate()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("🗑️ Eliminar", color = MaterialTheme.colorScheme.error) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDelete()
-                                }
-                            )
-                        }
-                    }
+                    RoutineOptionsMenu(onEdit = onEdit, onDuplicate = onDuplicate, onDelete = onDelete)
                 }
             }
 
@@ -406,7 +471,7 @@ private fun SleepCard(
             if (!sleep.notes.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "📝 ${sleep.notes}",
+                    text = sleep.notes,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -422,14 +487,12 @@ private fun MealCard(
     onDuplicate: () -> Unit,
     onDelete: () -> Unit
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
-
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -437,74 +500,57 @@ private fun MealCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "🍲 ${meal.mealType.replaceFirstChar { it.uppercase() }}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "📅 ${meal.date}  •  ⏰ ${meal.time} hs",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = AmberAccent.copy(alpha = 0.14f),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Restaurant,
+                                contentDescription = null,
+                                tint = AmberAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = meal.mealType.replaceFirstChar { it.uppercase() },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${meal.date}  •  ${meal.time} hs",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-
-                Spacer(modifier = Modifier.width(8.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                        color = AmberAccent.copy(alpha = 0.14f)
                     ) {
                         Text(
                             text = "Apetito: ${meal.appetite.replaceFirstChar { it.uppercase() }}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = AmberAccent,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
                     }
-
-                    Box {
-                        IconButton(onClick = { menuExpanded = true }) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = "Opciones",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("✏️ Editar") },
-                                onClick = {
-                                    menuExpanded = false
-                                    onEdit()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("📋 Duplicar") },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDuplicate()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("🗑️ Eliminar", color = MaterialTheme.colorScheme.error) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDelete()
-                                }
-                            )
-                        }
-                    }
+                    RoutineOptionsMenu(onEdit = onEdit, onDuplicate = onDuplicate, onDelete = onDelete)
                 }
             }
 
@@ -519,7 +565,7 @@ private fun MealCard(
             if (!meal.notes.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "📝 ${meal.notes}",
+                    text = meal.notes,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -535,14 +581,12 @@ private fun ActivityCard(
     onDuplicate: () -> Unit,
     onDelete: () -> Unit
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
-
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -550,75 +594,58 @@ private fun ActivityCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "🎨 ${act.title}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "📅 ${act.date}  •  ⏰ ${act.time} hs",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = EmeraldSuccess.copy(alpha = 0.14f),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Palette,
+                                contentDescription = null,
+                                tint = EmeraldSuccess,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = act.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${act.date}  •  ${act.time} hs",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-
-                Spacer(modifier = Modifier.width(8.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer
+                        color = EmeraldSuccess.copy(alpha = 0.14f)
                     ) {
                         Text(
                             text = act.category.replaceFirstChar { it.uppercase() },
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            color = EmeraldSuccess,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-
-                    Box {
-                        IconButton(onClick = { menuExpanded = true }) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = "Opciones",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("✏️ Editar") },
-                                onClick = {
-                                    menuExpanded = false
-                                    onEdit()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("📋 Duplicar") },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDuplicate()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("🗑️ Eliminar", color = MaterialTheme.colorScheme.error) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDelete()
-                                }
-                            )
-                        }
-                    }
+                    RoutineOptionsMenu(onEdit = onEdit, onDuplicate = onDuplicate, onDelete = onDelete)
                 }
             }
 
@@ -633,7 +660,7 @@ private fun ActivityCard(
             if (!act.notes.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "📝 ${act.notes}",
+                    text = act.notes,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -651,7 +678,7 @@ private fun InfoBox(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -667,6 +694,7 @@ private fun InfoBox(
                 text = value,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )

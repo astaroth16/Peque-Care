@@ -15,7 +15,11 @@ import androidx.room.PrimaryKey
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["childId"]), Index(value = ["date"])]
+    indices = [
+        Index(value = ["childId"]),
+        Index(value = ["date"]),
+        Index(value = ["childId", "date", "startTime"])
+    ]
 )
 data class SleepEntity(
     @PrimaryKey

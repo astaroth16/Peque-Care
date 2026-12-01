@@ -1,7 +1,24 @@
 # Registro de Cambios (Changelog) - PequeCare
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
-El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y este proyecto sigue el versionado semántico [Semantic Versioning](https://semver.org/lang/es/).
+
+### Convención de Versionado
+- **Actualización menor (`X.Y`):** Incrementa el decimal (ej: `2.0` → `2.1` → `2.2`) para mejoras, correcciones o ajustes menores.
+- **Actualización mayor (`X.0`):** Incrementa el número principal (ej: `1.x` → `2.0`, `2.x` → `3.0`) para rediseños completos o cambios arquitectónicos importantes.
+
+---
+
+## [2.0] - 2026-12-01
+### Añadido
+- **Actualizador OTA desde GitHub:** Verificación automática y manual de nuevas versiones desde GitHub Releases (con respaldo en `releases/version.json`), descarga con barra de progreso e instalación directa desde la app.
+- **Respaldos Cifrados de Extremo a Extremo (E2EE):** Cifrado `AES-256-GCM` + compresión `GZIP` para todas las copias en Google Drive, con opción de Clave Maestra Personal (Zero-Knowledge).
+- **Servicio Persistente de Sueño en Segundo Plano:** Cronómetro de sueño con `ForegroundService`, controles interactivos (Pausar/Reanudar/Detener) directamente en la notificación persistente y guía de exclusión de ahorro de batería.
+- **Estándares Oficiales de Crecimiento (SAP / Ministerio de Salud Argentina):** Recálculo automático de percentiles y Z-Scores según curvas pediátricas oficiales.
+
+### Modificado
+- **Rediseño Integral de Interfaz Pediátrica:** Nueva estética clínica minimalista en tonos `PediatricTeal`, mejor legibilidad, jerarquía visual y experiencia optimizada en todas las pantallas.
+- **Nuevo Informe Pediátrico Clínico A4:** Rediseño completo del PDF y resumen para WhatsApp/Correo eliminando rutinas diarias para enfocarse exclusivamente en antropometría, tratamientos, control térmico y consultas médicas.
+- **Optimización de Base de Datos Room v3:** Índices compuestos, modo WAL (Write-Ahead Logging) y migración segura `MIGRATION_2_3`.
 
 ---
 

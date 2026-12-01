@@ -5,28 +5,29 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.ShowChart
-import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -52,12 +53,17 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pequecare.data.local.entity.GrowthRecordEntity
+import com.pequecare.ui.theme.AmberAccent
+import com.pequecare.ui.theme.EmeraldSuccess
+import com.pequecare.ui.theme.RosePrimary
 import com.pequecare.util.WhoGrowthStandards
+import java.util.Locale
 import kotlin.math.max
 
 enum class ChartMetric {
@@ -77,154 +83,170 @@ fun GrowthScreen(
 ) {
     var selectedMetric by remember { mutableStateOf(ChartMetric.PESO) }
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        val isWideScreen = this.maxWidth > 600.dp
+        // Cabecera Pediátrica Minimalista
+        item(key = "header", contentType = "header") {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Straighten,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Desarrollo y Crecimiento",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Percentiles pediátricos SAP / Ministerio de Salud",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
 
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = if (isWideScreen) 24.dp else 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Cabecera informativa maternal y botón principal de registro
-            item {
+                    Button(
+                        onClick = onAddRecordClick,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(imageVector = Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Registrar Peso y Estatura",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // Gráfica Percentilar
+        item(key = "chart", contentType = "chart") {
+            GrowthCurveCard(
+                records = growthRecords,
+                childGender = childGender,
+                selectedMetric = selectedMetric,
+                onMetricChanged = { selectedMetric = it }
+            )
+        }
+
+        // Encabezado del Historial
+        item(key = "history_title", contentType = "section_title") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Historial de Controles (${growthRecords.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Opciones en ⋮",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (growthRecords.isEmpty()) {
+            item(key = "empty", contentType = "empty_state") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            modifier = Modifier.size(44.dp)
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier.size(44.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Straighten,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Desarrollo y Crecimiento",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Text(
-                                    text = "Estándares oficiales SAP / Ministerio de Salud",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Straighten,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
-
-                        Button(
-                            onClick = onAddRecordClick,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(imageVector = Icons.Default.Add, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Registrar Peso y Estatura",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        Text(
+                            text = "Sin controles registrados",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Añade el primer control de peso y estatura para graficar la curva percentilar de tu bebé.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }
-
-            // Gráfica de curvatura de crecimiento
-            item {
-                GrowthCurveCard(
-                    records = growthRecords,
-                    childGender = childGender,
-                    selectedMetric = selectedMetric,
-                    onMetricChanged = { selectedMetric = it }
+        } else {
+            items(
+                items = growthRecords,
+                key = { it.id },
+                contentType = { "growth_record_card" }
+            ) { record ->
+                GrowthRecordCard(
+                    record = record,
+                    onEdit = { onEditRecordClick(record) },
+                    onDuplicate = { onDuplicateRecordClick(record) },
+                    onDelete = { onDeleteRecordClick(record) }
                 )
             }
+        }
 
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Historial de Controles (${growthRecords.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Opciones en ⋮",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (growthRecords.isEmpty()) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "📏 Sin controles registrados",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Añade el primer control con el peso en kilogramos y la talla en centímetros para visualizar la curva y los percentiles de tu bebé.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-            } else {
-                items(growthRecords, key = { it.id }) { record ->
-                    GrowthRecordCard(
-                        record = record,
-                        onEdit = { onEditRecordClick(record) },
-                        onDuplicate = { onDuplicateRecordClick(record) },
-                        onDelete = { onDeleteRecordClick(record) }
-                    )
-                }
-            }
-
-            item {
-                Spacer(modifier = Modifier.height(24.dp))
-            }
+        item(key = "bottom_spacer", contentType = "spacer") {
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 }
@@ -243,7 +265,7 @@ fun GrowthCurveCard(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -255,14 +277,15 @@ fun GrowthCurveCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.ShowChart,
+                    imageVector = Icons.AutoMirrored.Rounded.ShowChart,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     text = "Curva Percentilar",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
 
@@ -316,9 +339,9 @@ fun GrowthCurveCard(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LegendItem(color = Color(0xFFD86C7E), text = "Tu peque")
-                LegendItem(color = Color(0xFF429668), text = "Mediana (P50)")
-                LegendItem(color = Color(0xFFE09153), text = "Normal (P3-P97)")
+                LegendItem(color = RosePrimary, text = "Tu peque")
+                LegendItem(color = EmeraldSuccess, text = "Mediana (P50)")
+                LegendItem(color = AmberAccent, text = "Normal (P3-P97)")
             }
         }
     }
@@ -372,8 +395,28 @@ fun GrowthCanvasChart(
         }
     }
 
-    val gridLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-    val textPaintColor = MaterialTheme.colorScheme.onSurfaceVariant.hashCode()
+    val gridLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+    val axisTextColor = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+    val pointLabelColor = MaterialTheme.colorScheme.onSurface.toArgb()
+    val surfaceBgColor = MaterialTheme.colorScheme.surface
+
+    val axisPaint = remember(axisTextColor) {
+        android.graphics.Paint().apply {
+            color = axisTextColor
+            textSize = 22f
+            isAntiAlias = true
+        }
+    }
+    val pointLabelPaint = remember(pointLabelColor) {
+        android.graphics.Paint().apply {
+            color = pointLabelColor
+            textSize = 21f
+            isFakeBoldText = true
+            isAntiAlias = true
+        }
+    }
+    val dashedGridEffect = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
+    val dashedCorridorEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) }
 
     Canvas(modifier = modifier) {
         val width = size.width
@@ -406,23 +449,14 @@ fun GrowthCanvasChart(
                 start = Offset(paddingLeft, yPos),
                 end = Offset(width - paddingRight, yPos),
                 strokeWidth = 1f,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                pathEffect = dashedGridEffect
             )
 
             val label = when (metric) {
-                ChartMetric.PESO -> String.format("%.0fkg", yVal)
-                ChartMetric.TALLA -> String.format("%.0fcm", yVal)
+                ChartMetric.PESO -> String.format(Locale.US, "%.0fkg", yVal)
+                ChartMetric.TALLA -> String.format(Locale.US, "%.0fcm", yVal)
             }
-            drawContext.canvas.nativeCanvas.drawText(
-                label,
-                6f,
-                yPos + 7f,
-                android.graphics.Paint().apply {
-                    color = textPaintColor
-                    textSize = 22f
-                    isAntiAlias = true
-                }
-            )
+            drawContext.canvas.nativeCanvas.drawText(label, 6f, yPos + 7f, axisPaint)
         }
 
         val ageStep = if (maxAge > 36) 12 else 6
@@ -434,17 +468,7 @@ fun GrowthCanvasChart(
                 end = Offset(xPos, height - paddingBottom),
                 strokeWidth = 1f
             )
-
-            drawContext.canvas.nativeCanvas.drawText(
-                "${m}m",
-                xPos - 14f,
-                height - 10f,
-                android.graphics.Paint().apply {
-                    color = textPaintColor
-                    textSize = 22f
-                    isAntiAlias = true
-                }
-            )
+            drawContext.canvas.nativeCanvas.drawText("${m}m", xPos - 14f, height - 10f, axisPaint)
         }
 
         val p3Path = Path()
@@ -488,32 +512,27 @@ fun GrowthCanvasChart(
         }
         corridorPath.close()
 
-        drawPath(
-            path = corridorPath,
-            color = Color(0xFFFDE68A).copy(alpha = 0.28f)
-        )
-
+        drawPath(path = corridorPath, color = AmberAccent.copy(alpha = 0.14f))
         drawPath(
             path = p3Path,
-            color = Color(0xFFE09153).copy(alpha = 0.65f),
-            style = Stroke(width = 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f))
+            color = AmberAccent.copy(alpha = 0.65f),
+            style = Stroke(width = 2f, pathEffect = dashedCorridorEffect)
         )
         drawPath(
             path = p97Path,
-            color = Color(0xFFE09153).copy(alpha = 0.65f),
-            style = Stroke(width = 2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f))
+            color = AmberAccent.copy(alpha = 0.65f),
+            style = Stroke(width = 2f, pathEffect = dashedCorridorEffect)
         )
-
         drawPath(
             path = p50Path,
-            color = Color(0xFF429668),
+            color = EmeraldSuccess,
             style = Stroke(width = 3.2f)
         )
 
         if (sortedRecords.isNotEmpty()) {
             val childPath = Path()
-            val points = mutableListOf<Offset>()
-            val values = mutableListOf<String>()
+            val points = ArrayList<Offset>(sortedRecords.size)
+            val values = ArrayList<String>(sortedRecords.size)
 
             sortedRecords.forEachIndexed { idx, record ->
                 val valToDraw = when (metric) {
@@ -522,48 +541,27 @@ fun GrowthCanvasChart(
                 }
                 val pt = Offset(getX(record.ageMonths.toFloat()), getY(valToDraw))
                 points.add(pt)
-                values.add(when (metric) {
-                    ChartMetric.PESO -> String.format(java.util.Locale.US, "%.2f", record.weightKg).trimEnd('0').trimEnd('.')
-                    ChartMetric.TALLA -> "${record.heightCm}"
-                })
-
-                if (idx == 0) {
-                    childPath.moveTo(pt.x, pt.y)
-                } else {
-                    childPath.lineTo(pt.x, pt.y)
-                }
+                values.add(
+                    when (metric) {
+                        ChartMetric.PESO -> String.format(Locale.US, "%.2f", record.weightKg).trimEnd('0').trimEnd('.')
+                        ChartMetric.TALLA -> "${record.heightCm}"
+                    }
+                )
+                if (idx == 0) childPath.moveTo(pt.x, pt.y) else childPath.lineTo(pt.x, pt.y)
             }
 
-            drawPath(
-                path = childPath,
-                color = Color(0xFFD86C7E),
-                style = Stroke(width = 4.5f)
-            )
+            drawPath(path = childPath, color = RosePrimary, style = Stroke(width = 4.5f))
 
             points.forEachIndexed { i, pt ->
-                drawCircle(
-                    color = Color.White,
-                    radius = 8.5f,
-                    center = pt
-                )
-                drawCircle(
-                    color = Color(0xFFD86C7E),
-                    radius = 6f,
-                    center = pt
-                )
+                drawCircle(color = surfaceBgColor, radius = 8.5f, center = pt)
+                drawCircle(color = RosePrimary, radius = 6f, center = pt)
 
-                // Mostrar etiqueta en el primer y último punto (o puntos espaciados) para evitar solapamientos
                 if (i == 0 || i == points.lastIndex || (points[i].x - points[i - 1].x) > 55f) {
                     drawContext.canvas.nativeCanvas.drawText(
                         values[i],
                         pt.x - 16f,
                         pt.y - 14f,
-                        android.graphics.Paint().apply {
-                            color = Color(0xFF8C2D3E).hashCode()
-                            textSize = 21f
-                            isFakeBoldText = true
-                            isAntiAlias = true
-                        }
+                        pointLabelPaint
                     )
                 }
             }
@@ -585,7 +583,7 @@ private fun GrowthRecordCard(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -593,31 +591,52 @@ private fun GrowthRecordCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "📅 ${record.date}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Edad al control: ${record.ageMonths} meses",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarToday,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = record.date,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Edad al control: ${record.ageMonths} meses",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer
+                        shape = RoundedCornerShape(8.dp),
+                        color = EmeraldSuccess.copy(alpha = 0.14f)
                     ) {
                         Text(
                             text = record.weightStatus,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldSuccess,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -627,7 +646,7 @@ private fun GrowthRecordCard(
                     Box {
                         IconButton(onClick = { menuExpanded = true }) {
                             Icon(
-                                imageVector = Icons.Default.MoreVert,
+                                imageVector = Icons.Rounded.MoreVert,
                                 contentDescription = "Opciones del registro",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -638,21 +657,31 @@ private fun GrowthRecordCard(
                             onDismissRequest = { menuExpanded = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("✏️ Editar") },
+                                leadingIcon = { Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(18.dp)) },
+                                text = { Text("Editar") },
                                 onClick = {
                                     menuExpanded = false
                                     onEdit()
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("📋 Duplicar") },
+                                leadingIcon = { Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(18.dp)) },
+                                text = { Text("Duplicar") },
                                 onClick = {
                                     menuExpanded = false
                                     onDuplicate()
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("🗑️ Eliminar", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                text = { Text("Eliminar", color = MaterialTheme.colorScheme.error) },
                                 onClick = {
                                     menuExpanded = false
                                     onDelete()
@@ -669,7 +698,7 @@ private fun GrowthRecordCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val formattedWeight = String.format(java.util.Locale.US, "%.3f", record.weightKg).trimEnd('0').trimEnd('.')
+                val formattedWeight = String.format(Locale.US, "%.3f", record.weightKg).trimEnd('0').trimEnd('.')
                 MetricItem(
                     label = "Peso",
                     value = "$formattedWeight kg",
@@ -693,7 +722,7 @@ private fun GrowthRecordCard(
             if (!record.notes.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "📝 ${record.notes}",
+                    text = record.notes,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -707,7 +736,7 @@ private fun MetricItem(label: String, value: String, percentile: String, modifie
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -723,6 +752,7 @@ private fun MetricItem(label: String, value: String, percentile: String, modifie
                 text = value,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

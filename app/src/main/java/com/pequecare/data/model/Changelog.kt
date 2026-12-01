@@ -24,9 +24,23 @@ enum class ChangeType(val label: String, val emoji: String) {
 object ChangelogProvider {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "2.0",
+            date = "01 de Diciembre, 2026",
+            isLatest = true,
+            highlights = "Rediseño pediátrico integral, respaldos cifrados E2EE AES-256 en Google Drive, informe clínico A4 renovado, cronómetro persistente de sueño y actualizaciones OTA desde GitHub.",
+            changes = listOf(
+                ChangeItem(ChangeType.FEATURE, "Actualizaciones directas desde GitHub: revisa, descarga e instala nuevas versiones desde Ajustes."),
+                ChangeItem(ChangeType.SECURITY, "Respaldos en Google Drive cifrados E2EE (AES-256-GCM + GZIP) con opción de Clave Maestra Personal."),
+                ChangeItem(ChangeType.DESIGN, "Rediseño integral minimalista en paleta clínica PediatricTeal con mejor legibilidad y fluidez."),
+                ChangeItem(ChangeType.DESIGN, "Nuevo Informe Pediátrico Clínico A4 (PDF y WhatsApp) enfocado en crecimiento, tratamientos, fiebre y consultas."),
+                ChangeItem(ChangeType.FEATURE, "Cronómetro de sueño persistente en segundo plano con botones de Pausa/Detener en la notificación."),
+                ChangeItem(ChangeType.IMPROVEMENT, "Base de datos Room v3 optimizada con índices compuestos, modo WAL y curvas oficiales SAP/Argentina.")
+            )
+        ),
+        ChangelogEntry(
             version = "1.4.0",
             date = "04 de Noviembre, 2026",
-            isLatest = true,
+            isLatest = false,
             highlights = "Compatibilidad dual en respaldos de Google Drive, clonación y edición de perfiles, y nuevo visor de registro de cambios.",
             changes = listOf(
                 ChangeItem(ChangeType.FEATURE, "Sistema de Versionado y Changelog integrado en la aplicación."),

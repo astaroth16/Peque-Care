@@ -15,7 +15,11 @@ import androidx.room.PrimaryKey
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["childId"]), Index(value = ["status"])]
+    indices = [
+        Index(value = ["childId"]),
+        Index(value = ["status"]),
+        Index(value = ["childId", "isActive", "startDate"])
+    ]
 )
 data class MedicationTreatmentEntity(
     @PrimaryKey

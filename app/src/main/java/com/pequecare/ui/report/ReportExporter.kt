@@ -5,18 +5,17 @@ import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
-import com.pequecare.data.local.entity.ActivityEntity
 import com.pequecare.data.local.entity.ChildProfileEntity
 import com.pequecare.data.local.entity.GrowthRecordEntity
-import com.pequecare.data.local.entity.MealEntity
 import com.pequecare.data.local.entity.MedicalAppointmentEntity
 import com.pequecare.data.local.entity.MedicationTreatmentEntity
-import com.pequecare.data.local.entity.SleepEntity
 import com.pequecare.data.local.entity.TemperatureRecordEntity
+import com.pequecare.ui.dashboard.formatChildAge
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
@@ -24,133 +23,127 @@ import java.util.Locale
 
 object ReportExporter {
 
+    // Paleta clínica pediátrica sincronizada con el tema de la app
+    private val COLOR_TEAL_PRIMARY = Color.rgb(31, 122, 112)      // #1F7A70
+    private val COLOR_TEAL_DARK = Color.rgb(20, 88, 81)           // #145851
+    private val COLOR_TEAL_SOFT = Color.rgb(227, 244, 241)        // #E3F4F1
+    private val COLOR_ROSE_ALERT = Color.rgb(212, 101, 114)       // #D46572
+    private val COLOR_ROSE_SOFT = Color.rgb(253, 232, 235)        // #FDE8EB
+    private val COLOR_EMERALD = Color.rgb(43, 142, 99)            // #2B8E63
+    private val COLOR_EMERALD_SOFT = Color.rgb(226, 245, 236)     // #E2F5EC
+    private val COLOR_AMBER = Color.rgb(212, 132, 62)             // #D4843E
+    private val COLOR_AMBER_SOFT = Color.rgb(255, 241, 227)       // #FFF1E3
+    private val COLOR_INDIGO = Color.rgb(71, 118, 180)            // #4776B4
+    private val COLOR_INDIGO_SOFT = Color.rgb(230, 240, 252)      // #E6F0FC
+    private val COLOR_SLATE_DARK = Color.rgb(24, 36, 34)          // #182422
+    private val COLOR_SLATE_MEDIUM = Color.rgb(86, 104, 101)      // #566865
+    private val COLOR_SLATE_MUTED = Color.rgb(122, 140, 137)
+    private val COLOR_SURFACE_TINT = Color.rgb(246, 250, 249)     // #F6FAF9
+    private val COLOR_HAIRLINE = Color.rgb(223, 233, 230)         // #DFE9E6
+
     /**
-     * Agrupa y formatea todos los datos pediátricos en un texto plano estructurado
-     * para mensajes (WhatsApp, correo, SMS, etc.).
+     * Construye un resumen clínico pediátrico estructurado y limpio para compartir
+     * por WhatsApp o Correo Electrónico (sin rutinas diarias).
      */
     fun buildReportText(
         profile: ChildProfileEntity?,
         startDate: String,
         endDate: String,
         growthRecords: List<GrowthRecordEntity>,
-        sleepRecords: List<SleepEntity>,
-        mealRecords: List<MealEntity>,
-        activityRecords: List<ActivityEntity>,
         appointments: List<MedicalAppointmentEntity>,
         temperatures: List<TemperatureRecordEntity>,
         treatments: List<MedicationTreatmentEntity>
     ): String {
         val sb = StringBuilder()
-        sb.appendLine("==================================================")
-        sb.appendLine("        REPORTE PEDIÁTRICO - PEQUECARE           ")
-        sb.appendLine("==================================================")
-        sb.appendLine("Paciente: ${profile?.name ?: "Sin nombre"} ${profile?.lastName ?: ""}".trim())
-        sb.appendLine("Fecha de Nacimiento: ${profile?.birthDate ?: "N/D"}")
-        sb.appendLine("Grupo Sanguíneo: ${profile?.bloodType?.ifBlank { "N/D" } ?: "N/D"}")
-        sb.appendLine("Alergias: ${profile?.allergies?.ifEmpty { "Ninguna declarada" } ?: "Ninguna"}")
-        sb.appendLine("Pediatra: ${profile?.pediatricianName?.ifBlank { "N/D" } ?: "N/D"}")
-        sb.appendLine("Período del Reporte: $startDate a $endDate")
-        sb.appendLine("==================================================")
+        val fullName = "${profile?.name ?: "Sin nombre"} ${profile?.lastName ?: ""}".trim()
+        val ageText = profile?.birthDate?.takeIf { it.isNotBlank() }?.let { formatChildAge(it) } ?: "N/D"
+        val genderText = when (profile?.gender?.lowercase()) {
+            "male", "niño", "m" -> "Masculino"
+            "female", "niña", "f" -> "Femenino"
+            else -> "N/D"
+        }
+
+        sb.appendLine("*INFORME CLÍNICO PEDIÁTRICO — PEQUECARE*")
+        sb.appendLine("Período evaluado: $startDate al $endDate")
+        sb.appendLine("——————————————————————")
+        sb.appendLine("*Paciente:* $fullName ($ageText)")
+        sb.appendLine("*Nacimiento:* ${profile?.birthDate ?: "N/D"}  |  *Sexo:* $genderText")
+        sb.appendLine("*Grupo sanguíneo:* ${profile?.bloodType?.ifBlank { "N/D" } ?: "N/D"}")
+        sb.appendLine("*Alergias:* ${profile?.allergies?.ifBlank { "Ninguna declarada" } ?: "Ninguna declarada"}")
+        if (!profile?.pediatricianName.isNullOrBlank()) {
+            val clinicPart = profile.clinicName.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+            sb.appendLine("*Pediatra de cabecera:* ${profile.pediatricianName}$clinicPart")
+        }
         sb.appendLine()
 
-        // 1. CRECIMIENTO Y METRICAS
-        sb.appendLine("--- 1. MÉTRICAS DE CRECIMIENTO ---")
+        // 1. ANTROPOMETRÍA Y CRECIMIENTO
+        sb.appendLine("*1. CRECIMIENTO Y PERCENTILES (SAP / OMS)*")
         if (growthRecords.isEmpty()) {
-            sb.appendLine("No hay registros de crecimiento en el rango seleccionado.")
+            sb.appendLine("Sin controles antropométricos registrados en el período.")
         } else {
             growthRecords.forEach { g ->
                 val weightStr = String.format(Locale.US, "%.3f", g.weightKg).trimEnd('0').trimEnd('.')
-                sb.appendLine("• [${g.date}] Peso: $weightStr kg (P${g.weightPercentile}) | Talla: ${g.heightCm} cm (P${g.heightPercentile}) | IMC: ${g.bmi} kg/m² (P${g.bmiPercentile} • ${g.bmiStatus})")
-                if (!g.notes.isNullOrBlank()) sb.appendLine("  Notas: ${g.notes}")
+                sb.appendLine("• ${g.date} (${g.ageMonths}m): Peso $weightStr kg (P${g.weightPercentile}) | Talla ${g.heightCm} cm (P${g.heightPercentile}) | IMC ${g.bmi} (P${g.bmiPercentile}, ${g.bmiStatus})")
+                if (!g.notes.isNullOrBlank()) sb.appendLine("  Obs.: ${g.notes}")
             }
         }
         sb.appendLine()
 
-        // 2. SALUD Y TRATAMIENTOS
-        sb.appendLine("--- 2. SALUD Y TRATAMIENTOS MÉDICOS ---")
-        sb.appendLine("[Tratamientos Farmacológicos]:")
+        // 2. TRATAMIENTOS FARMACOLÓGICOS
+        sb.appendLine("*2. TRATAMIENTOS FARMACOLÓGICOS*")
         if (treatments.isEmpty()) {
-            sb.appendLine("Sin medicamentos o tratamientos en este período.")
+            sb.appendLine("Sin medicación ni tratamientos registrados.")
         } else {
             treatments.forEach { t ->
-                sb.appendLine("• ${t.name} (${t.formula}) - Dosis: ${t.dosage} c/${t.frequencyHours}h | Estado: ${t.status}")
+                val formulaPart = if (t.formula.isNotBlank()) " (${t.formula})" else ""
+                val freqPart = if (t.frequencyMinutes > 0) "c/${t.frequencyHours}h ${t.frequencyMinutes}m" else "c/${t.frequencyHours}h"
+                sb.appendLine("• ${t.name}$formulaPart — ${t.dosage} $freqPart por ${t.durationDays} días [${t.status}]")
                 if (!t.notes.isNullOrBlank()) sb.appendLine("  Indicaciones: ${t.notes}")
             }
         }
-
         sb.appendLine()
-        sb.appendLine("[Registro de Fiebre y Temperatura]:")
+
+        // 3. CONTROL TÉRMICO / FIEBRE
+        sb.appendLine("*3. CONTROL DE TEMPERATURA Y FIEBRE*")
         if (temperatures.isEmpty()) {
-            sb.appendLine("Sin episodios de temperatura registrados.")
+            sb.appendLine("Sin episodios térmicos registrados en el período.")
         } else {
             temperatures.forEach { temp ->
-                val med = if (!temp.medicationGiven.isNullOrBlank()) " | Antipirético: ${temp.medicationGiven}" else ""
-                sb.appendLine("• [${temp.date} ${temp.time} hs] ${temp.celsius}°C - Síntomas: ${temp.symptoms}$med")
+                val tag = when {
+                    temp.celsius >= 38.0 -> "FIEBRE"
+                    temp.celsius >= 37.5 -> "FEBRÍCULA"
+                    else -> "NORMAL"
+                }
+                val symptoms = temp.symptoms.ifBlank { "Sin síntomas reportados" }
+                val med = temp.medicationGiven?.takeIf { it.isNotBlank() }?.let { " | Antitérmico: $it" } ?: ""
+                sb.appendLine("• ${temp.date} ${temp.time} hs — ${temp.celsius} °C [$tag] | Síntomas: $symptoms$med")
+                if (!temp.notes.isNullOrBlank()) sb.appendLine("  Nota: ${temp.notes}")
             }
         }
-
         sb.appendLine()
-        sb.appendLine("[Consultas y Turnos Médicos]:")
+
+        // 4. CONSULTAS Y TURNOS MÉDICOS
+        sb.appendLine("*4. CONSULTAS MÉDICAS*")
         if (appointments.isEmpty()) {
-            sb.appendLine("Sin consultas médicas en el período.")
+            sb.appendLine("Sin consultas agendadas o realizadas en el período.")
         } else {
             appointments.forEach { appt ->
-                sb.appendLine("• [${appt.date} ${appt.time} hs] ${appt.doctorName} (${appt.specialty}) en ${appt.clinic} | Motivo: ${appt.reason}")
+                val clinic = appt.clinic.ifBlank { "Consultorio" }
+                val reason = appt.reason.ifBlank { "Control pediátrico" }
+                sb.appendLine("• ${appt.date} ${appt.time} hs — ${appt.doctorName} (${appt.specialty}) en $clinic | Motivo: $reason [${appt.status}]")
+                if (!appt.notes.isNullOrBlank()) sb.appendLine("  Nota: ${appt.notes}")
             }
         }
         sb.appendLine()
-
-        // 3. RUTINAS
-        sb.appendLine("--- 3. RUTINAS DIARIAS ---")
-        sb.appendLine("[Sueño y Siestas]:")
-        if (sleepRecords.isEmpty()) {
-            sb.appendLine("Sin registros de descanso.")
-        } else {
-            sleepRecords.forEach { s ->
-                sb.appendLine("• [${s.date}] ${s.type.uppercase()}: ${s.startTime} - ${s.endTime} (${s.durationMinutes} min) - Calidad: ${s.quality}")
-            }
-        }
-
-        sb.appendLine()
-        sb.appendLine("[Alimentación y Comidas]:")
-        if (mealRecords.isEmpty()) {
-            sb.appendLine("Sin registros de alimentación.")
-        } else {
-            mealRecords.forEach { m ->
-                sb.appendLine("• [${m.date} ${m.time}] ${m.mealType.uppercase()}: ${m.foods} - Apetito: ${m.appetite}")
-            }
-        }
-
-        sb.appendLine()
-        sb.appendLine("[Actividades y Desarrollo]:")
-        if (activityRecords.isEmpty()) {
-            sb.appendLine("Sin actividades registradas.")
-        } else {
-            activityRecords.forEach { a ->
-                sb.appendLine("• [${a.date} ${a.time}] ${a.title} (${a.category}) - ${a.durationMinutes} min")
-            }
-        }
-
-        sb.appendLine()
-        sb.appendLine("==================================================")
-        sb.appendLine("Generado automáticamente por PequeCare")
-        sb.appendLine("==================================================")
+        sb.appendLine("——————————————————————")
+        sb.appendLine("Generado con PequeCare • ${LocalDate.now()}")
 
         return sb.toString()
     }
 
     /**
-     * Genera un archivo .txt en el almacenamiento de la app y devuelve su Uri.
-     */
-    fun saveAsTxtFile(context: Context, reportContent: String): Uri {
-        val file = File(context.cacheDir, "Reporte_Pediatrico_PequeCare.txt")
-        file.writeText(reportContent)
-        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    }
-
-    /**
-     * Genera un archivo PDF con diseño personalizado y tipografía ARIAL.
-     * Incluye encabezado ilustrado, ficha del niño, secciones destacadas y paginación.
+     * Genera un archivo PDF clínico pediátrico minimalista y moderno en formato A4 (595 x 842 pt),
+     * exclusivo para entrega al pediatra (sin rutinas diarias).
      */
     fun generateStyledPdf(
         context: Context,
@@ -158,9 +151,6 @@ object ReportExporter {
         startDate: String,
         endDate: String,
         growthRecords: List<GrowthRecordEntity>,
-        sleepRecords: List<SleepEntity>,
-        mealRecords: List<MealEntity>,
-        activityRecords: List<ActivityEntity>,
         appointments: List<MedicalAppointmentEntity>,
         temperatures: List<TemperatureRecordEntity>,
         treatments: List<MedicationTreatmentEntity>
@@ -168,107 +158,156 @@ object ReportExporter {
         val pdfDocument = PdfDocument()
         val pageWidth = 595
         val pageHeight = 842
+        val marginX = 36f
+        val contentWidth = pageWidth - (marginX * 2) // 523 pt
 
-        val arialRegular = Typeface.create("Arial", Typeface.NORMAL)
-        val arialBold = Typeface.create("Arial", Typeface.BOLD)
+        val fontRegular = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        val fontBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
 
-        val headerBannerPaint = Paint().apply {
-            color = Color.rgb(225, 29, 72) // RosePrimary
-            isAntiAlias = true
-        }
-
-        val headerTitlePaint = Paint().apply {
-            color = Color.WHITE
-            textSize = 17f
-            typeface = arialBold
-            isAntiAlias = true
-        }
-
-        val headerSubPaint = Paint().apply {
-            color = Color.rgb(255, 228, 230) // Light rose
-            textSize = 9.5f
-            typeface = arialRegular
-            isAntiAlias = true
-        }
-
-        val cardBgPaint = Paint().apply {
-            color = Color.rgb(248, 250, 252) // slate-50
-            style = Paint.Style.FILL
-            isAntiAlias = true
-        }
-
-        val cardBorderPaint = Paint().apply {
-            color = Color.rgb(226, 232, 240) // slate-200
+        // Paints principales
+        val headerBgPaint = Paint().apply { color = COLOR_TEAL_PRIMARY; isAntiAlias = true }
+        val headerAccentPaint = Paint().apply { color = COLOR_TEAL_DARK; isAntiAlias = true }
+        val whiteFillPaint = Paint().apply { color = Color.WHITE; isAntiAlias = true }
+        val softSurfacePaint = Paint().apply { color = COLOR_SURFACE_TINT; isAntiAlias = true }
+        val borderPaint = Paint().apply {
+            color = COLOR_HAIRLINE
             style = Paint.Style.STROKE
-            strokeWidth = 1f
+            strokeWidth = 0.9f
             isAntiAlias = true
         }
-
-        val patientNamePaint = Paint().apply {
-            color = Color.rgb(15, 23, 42) // slate-900
-            textSize = 12.5f
-            typeface = arialBold
-            isAntiAlias = true
-        }
-
-        val labelPaint = Paint().apply {
-            color = Color.rgb(100, 116, 139) // slate-500
-            textSize = 8.5f
-            typeface = arialBold
-            isAntiAlias = true
-        }
-
-        val valuePaint = Paint().apply {
-            color = Color.rgb(30, 41, 59) // slate-800
-            textSize = 9f
-            typeface = arialRegular
-            isAntiAlias = true
-        }
-
-        val sectionBarPaint = Paint().apply {
-            color = Color.rgb(255, 241, 242) // Rose-50
-            style = Paint.Style.FILL
-            isAntiAlias = true
-        }
-
-        val sectionTitlePaint = Paint().apply {
-            color = Color.rgb(190, 18, 60) // Rose-700
-            textSize = 11f
-            typeface = arialBold
-            isAntiAlias = true
-        }
-
-        val itemCardBgPaint = Paint().apply {
-            color = Color.WHITE
-            style = Paint.Style.FILL
-            isAntiAlias = true
-        }
-
-        val itemTitlePaint = Paint().apply {
-            color = Color.rgb(15, 23, 42)
-            textSize = 9.5f
-            typeface = arialBold
-            isAntiAlias = true
-        }
-
-        val itemDetailPaint = Paint().apply {
-            color = Color.rgb(51, 65, 85)
-            textSize = 8.5f
-            typeface = arialRegular
-            isAntiAlias = true
-        }
-
         val dividerPaint = Paint().apply {
-            color = Color.rgb(203, 213, 225)
+            color = COLOR_HAIRLINE
             strokeWidth = 0.8f
             isAntiAlias = true
         }
+        val accentFillPaint = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true }
 
-        val footerPaint = Paint().apply {
-            color = Color.rgb(148, 163, 184)
-            textSize = 8f
-            typeface = arialRegular
+        val titleWhitePaint = Paint().apply {
+            color = Color.WHITE
+            textSize = 16.5f
+            typeface = fontBold
             isAntiAlias = true
+        }
+        val subtitleWhitePaint = Paint().apply {
+            color = Color.argb(225, 255, 255, 255)
+            textSize = 8.8f
+            typeface = fontRegular
+            isAntiAlias = true
+        }
+        val badgeWhiteBoldPaint = Paint().apply {
+            color = Color.WHITE
+            textSize = 8f
+            typeface = fontBold
+            isAntiAlias = true
+        }
+        val patientNamePaint = Paint().apply {
+            color = COLOR_SLATE_DARK
+            textSize = 13.5f
+            typeface = fontBold
+            isAntiAlias = true
+        }
+        val labelPaint = Paint().apply {
+            color = COLOR_SLATE_MUTED
+            textSize = 7.6f
+            typeface = fontBold
+            isAntiAlias = true
+        }
+        val valuePaint = Paint().apply {
+            color = COLOR_SLATE_DARK
+            textSize = 8.8f
+            typeface = fontRegular
+            isAntiAlias = true
+        }
+        val valueBoldPaint = Paint().apply {
+            color = COLOR_SLATE_DARK
+            textSize = 9.2f
+            typeface = fontBold
+            isAntiAlias = true
+        }
+        val kpiValuePaint = Paint().apply {
+            color = COLOR_SLATE_DARK
+            textSize = 12f
+            typeface = fontBold
+            isAntiAlias = true
+        }
+        val kpiSubPaint = Paint().apply {
+            color = COLOR_TEAL_PRIMARY
+            textSize = 7.8f
+            typeface = fontBold
+            isAntiAlias = true
+        }
+        val sectionTitlePaint = Paint().apply {
+            color = COLOR_TEAL_DARK
+            textSize = 10.2f
+            typeface = fontBold
+            isAntiAlias = true
+        }
+        val tableHeaderPaint = Paint().apply {
+            color = COLOR_TEAL_DARK
+            textSize = 8f
+            typeface = fontBold
+            isAntiAlias = true
+        }
+        val detailPaint = Paint().apply {
+            color = COLOR_SLATE_MEDIUM
+            textSize = 8.4f
+            typeface = fontRegular
+            isAntiAlias = true
+        }
+        val pillTextPaint = Paint().apply {
+            textSize = 7.6f
+            typeface = fontBold
+            isAntiAlias = true
+        }
+        val footerPaint = Paint().apply {
+            color = COLOR_SLATE_MUTED
+            textSize = 7.8f
+            typeface = fontRegular
+            isAntiAlias = true
+        }
+
+        fun wrapText(text: String, paint: Paint, maxWidth: Float): List<String> {
+            if (text.isBlank()) return emptyList()
+            val words = text.trim().split(Regex("\\s+"))
+            val lines = mutableListOf<String>()
+            var current = StringBuilder()
+            for (word in words) {
+                val candidate = if (current.isEmpty()) word else "$current $word"
+                if (paint.measureText(candidate) <= maxWidth) {
+                    current = StringBuilder(candidate)
+                } else {
+                    if (current.isNotEmpty()) lines.add(current.toString())
+                    current = StringBuilder(word)
+                }
+            }
+            if (current.isNotEmpty()) lines.add(current.toString())
+            return lines
+        }
+
+        fun drawMedicalEmblem(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
+            accentFillPaint.color = Color.argb(42, 255, 255, 255)
+            canvas.drawCircle(cx, cy, radius, accentFillPaint)
+            val armLen = radius * 0.52f
+            val armThick = radius * 0.22f
+            canvas.drawRoundRect(
+                RectF(cx - armThick, cy - armLen, cx + armThick, cy + armLen),
+                2f, 2f, whiteFillPaint
+            )
+            canvas.drawRoundRect(
+                RectF(cx - armLen, cy - armThick, cx + armLen, cy + armThick),
+                2f, 2f, whiteFillPaint
+            )
+        }
+
+        fun drawPill(canvas: Canvas, x: Float, y: Float, text: String, bgColor: Int, textColor: Int): Float {
+            pillTextPaint.color = textColor
+            val textW = pillTextPaint.measureText(text)
+            val pillW = textW + 12f
+            val pillH = 14f
+            accentFillPaint.color = bgColor
+            canvas.drawRoundRect(RectF(x, y, x + pillW, y + pillH), 4f, 4f, accentFillPaint)
+            canvas.drawText(text, x + 6f, y + 10f, pillTextPaint)
+            return pillW
         }
 
         var pageNum = 1
@@ -276,243 +315,460 @@ object ReportExporter {
         var currentPage = pdfDocument.startPage(pageInfo)
         var canvas = currentPage.canvas
 
+        val fullName = "${profile?.name ?: "Paciente sin registrar"} ${profile?.lastName ?: ""}".trim()
+
         fun drawFooter() {
-            canvas.drawLine(36f, pageHeight - 38f, 559f, pageHeight - 38f, dividerPaint)
-            canvas.drawText("🌸 PequeCare • Informe Pediátrico Oficial • Página $pageNum", 36f, pageHeight - 24f, footerPaint)
-            val dateLabel = "Fecha: " + LocalDate.now()
-            val dateW = footerPaint.measureText(dateLabel)
-            canvas.drawText(dateLabel, 559f - dateW, pageHeight - 24f, footerPaint)
+            canvas.drawLine(marginX, pageHeight - 36f, pageWidth - marginX, pageHeight - 36f, dividerPaint)
+            canvas.drawText(
+                "PequeCare  •  Informe Clínico Pediátrico  •  Uso informativo para consulta médica",
+                marginX,
+                pageHeight - 22f,
+                footerPaint
+            )
+            val rightLabel = "Emitido: ${LocalDate.now()}  |  Pág. $pageNum"
+            val rightW = footerPaint.measureText(rightLabel)
+            canvas.drawText(rightLabel, pageWidth - marginX - rightW, pageHeight - 22f, footerPaint)
         }
 
-        fun drawPageHeader() {
-            canvas.drawRect(0f, 0f, 595f, 65f, headerBannerPaint)
-            canvas.drawText("🌸 PequeCare - Reporte Pediátrico Integral", 36f, 32f, headerTitlePaint)
-            canvas.drawText("Período: $startDate al $endDate • Documento para el control pediátrico", 36f, 48f, headerSubPaint)
+        fun drawFirstPageHeader() {
+            canvas.drawRect(0f, 0f, pageWidth.toFloat(), 74f, headerBgPaint)
+            canvas.drawRect(0f, 70f, pageWidth.toFloat(), 74f, headerAccentPaint)
+
+            drawMedicalEmblem(canvas, marginX + 16f, 36f, 16f)
+            canvas.drawText("INFORME CLÍNICO PEDIÁTRICO", marginX + 42f, 33f, titleWhitePaint)
+            canvas.drawText("PequeCare  •  Resumen médico para control pediátrico", marginX + 42f, 49f, subtitleWhitePaint)
+
+            // Píldora del período a la derecha
+            val periodLabel = "Período: $startDate a $endDate"
+            val pWidth = badgeWhiteBoldPaint.measureText(periodLabel) + 16f
+            val pLeft = pageWidth - marginX - pWidth
+            accentFillPaint.color = Color.argb(46, 255, 255, 255)
+            canvas.drawRoundRect(RectF(pLeft, 24f, pageWidth - marginX, 46f), 11f, 11f, accentFillPaint)
+            canvas.drawText(periodLabel, pLeft + 8f, 38f, badgeWhiteBoldPaint)
         }
 
-        fun drawSubsequentHeader() {
-            canvas.drawRect(0f, 0f, 595f, 32f, headerBannerPaint)
-            val continuedTitle = Paint().apply {
-                color = Color.WHITE
-                textSize = 10f
-                typeface = arialBold
-                isAntiAlias = true
-            }
-            val name = "${profile?.name ?: ""} ${profile?.lastName ?: ""}".trim()
-            canvas.drawText("🌸 PequeCare • Reporte Pediátrico - $name (Continuación)", 36f, 20f, continuedTitle)
+        fun drawContinuationHeader() {
+            canvas.drawRect(0f, 0f, pageWidth.toFloat(), 36f, headerBgPaint)
+            canvas.drawText(
+                "PequeCare  •  Informe Clínico Pediátrico — $fullName (Continuación)",
+                marginX,
+                22f,
+                Paint(badgeWhiteBoldPaint).apply { textSize = 9.5f }
+            )
         }
 
-        drawPageHeader()
+        drawFirstPageHeader()
 
-        // Dibujar Ficha del Paciente (en Página 1)
-        var currentY = 78f
-        val patientBoxHeight = 58f
-        canvas.drawRoundRect(36f, currentY, 559f, currentY + patientBoxHeight, 10f, 10f, cardBgPaint)
-        canvas.drawRoundRect(36f, currentY, 559f, currentY + patientBoxHeight, 10f, 10f, cardBorderPaint)
-
-        val childName = "${profile?.name ?: "Sin nombre"} ${profile?.lastName ?: ""}".trim()
-        val genderIcon = if (profile?.gender == "male") "Niño 👦" else "Niña 👧"
-        canvas.drawText("Paciente: $childName ($genderIcon)", 48f, currentY + 18f, patientNamePaint)
-
-        val pFila1 = "F. Nac: ${profile?.birthDate ?: "N/D"}    |    Grupo Sang: ${profile?.bloodType?.ifBlank { "N/D" } ?: "N/D"}    |    Alergias: ${profile?.allergies?.ifBlank { "Ninguna declarada" } ?: "Ninguna"}"
-        canvas.drawText(pFila1, 48f, currentY + 34f, valuePaint)
-
-        val pFila2 = "Pediatra: ${profile?.pediatricianName?.ifBlank { "N/D" } ?: "N/D"}    |    Clínica / Centro: ${profile?.clinicName?.ifBlank { "N/D" } ?: "N/D"}"
-        canvas.drawText(pFila2, 48f, currentY + 48f, valuePaint)
-
-        currentY += patientBoxHeight + 16f
+        var currentY = 88f
 
         fun ensureSpace(neededHeight: Float) {
-            if (currentY + neededHeight > pageHeight - 50f) {
+            if (currentY + neededHeight > pageHeight - 48f) {
                 drawFooter()
                 pdfDocument.finishPage(currentPage)
                 pageNum++
                 pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create()
                 currentPage = pdfDocument.startPage(pageInfo)
                 canvas = currentPage.canvas
-                drawSubsequentHeader()
-                currentY = 46f
+                drawContinuationHeader()
+                currentY = 50f
             }
         }
 
-        fun drawSectionHeader(title: String) {
+        // ============================================================
+        // FICHA CLÍNICA DEL PACIENTE
+        // ============================================================
+        val hasAllergies = !profile?.allergies.isNullOrBlank()
+        val patientCardH = if (hasAllergies) 78f else 64f
+        val patientRect = RectF(marginX, currentY, pageWidth - marginX, currentY + patientCardH)
+        canvas.drawRoundRect(patientRect, 10f, 10f, softSurfacePaint)
+        canvas.drawRoundRect(patientRect, 10f, 10f, borderPaint)
+
+        // Barra vertical de acento clínico a la izquierda
+        accentFillPaint.color = COLOR_TEAL_PRIMARY
+        canvas.drawRoundRect(RectF(marginX, currentY, marginX + 5f, currentY + patientCardH), 3f, 3f, accentFillPaint)
+
+        val ageStr = profile?.birthDate?.takeIf { it.isNotBlank() }?.let { formatChildAge(it) } ?: "N/D"
+        val sexStr = when (profile?.gender?.lowercase()) {
+            "male", "niño", "m" -> "Masculino"
+            "female", "niña", "f" -> "Femenino"
+            else -> "N/D"
+        }
+
+        canvas.drawText(fullName, marginX + 16f, currentY + 20f, patientNamePaint)
+
+        // Píldora de edad a la derecha de la ficha
+        val agePillW = pillTextPaint.measureText("Edad: $ageStr") + 14f
+        drawPill(
+            canvas = canvas,
+            x = pageWidth - marginX - agePillW - 12f,
+            y = currentY + 9f,
+            text = "Edad: $ageStr",
+            bgColor = COLOR_TEAL_SOFT,
+            textColor = COLOR_TEAL_DARK
+        )
+
+        // Fila 1 de datos clínicos
+        val col1X = marginX + 16f
+        val col2X = marginX + 188f
+        val col3X = marginX + 356f
+        val row1LabelY = currentY + 36f
+        val row1ValY = currentY + 48f
+
+        canvas.drawText("FECHA DE NACIMIENTO", col1X, row1LabelY, labelPaint)
+        canvas.drawText(profile?.birthDate?.ifBlank { "N/D" } ?: "N/D", col1X, row1ValY, valuePaint)
+
+        canvas.drawText("SEXO  /  GRUPO SANGUÍNEO", col2X, row1LabelY, labelPaint)
+        val blood = profile?.bloodType?.ifBlank { "N/D" } ?: "N/D"
+        canvas.drawText("$sexStr  •  $blood", col2X, row1ValY, valuePaint)
+
+        canvas.drawText("PEDIATRA / CENTRO", col3X, row1LabelY, labelPaint)
+        val pedInfo = buildString {
+            append(profile?.pediatricianName?.ifBlank { "No indicado" } ?: "No indicado")
+            if (!profile?.clinicName.isNullOrBlank()) {
+                append(" (${profile.clinicName})")
+            }
+        }
+        val pedClipped = wrapText(pedInfo, valuePaint, (pageWidth - marginX - 10f) - col3X).firstOrNull() ?: pedInfo
+        canvas.drawText(pedClipped, col3X, row1ValY, valuePaint)
+
+        if (hasAllergies) {
+            drawPill(
+                canvas = canvas,
+                x = col1X,
+                y = currentY + 56f,
+                text = "ALERGIAS: ${profile?.allergies}",
+                bgColor = COLOR_ROSE_SOFT,
+                textColor = COLOR_ROSE_ALERT
+            )
+        }
+
+        currentY += patientCardH + 12f
+
+        // ============================================================
+        // TIRA DE RESUMEN CLÍNICO (4 KPIs)
+        // ============================================================
+        val latestGrowth = growthRecords.maxByOrNull { it.date }
+        val feverCount = temperatures.count { it.celsius >= 37.5 }
+        val activeMedsCount = treatments.count { it.status.equals("ACTIVO", ignoreCase = true) }
+
+        val kpiGap = 8f
+        val kpiW = (contentWidth - (kpiGap * 3)) / 4f
+        val kpiH = 44f
+
+        val kpiItems = listOf(
+            Triple(
+                "ÚLTIMO PESO",
+                latestGrowth?.let {
+                    val w = String.format(Locale.US, "%.3f", it.weightKg).trimEnd('0').trimEnd('.')
+                    "$w kg"
+                } ?: "—",
+                latestGrowth?.let { "Percentil P${it.weightPercentile}" } ?: "Sin registro"
+            ),
+            Triple(
+                "ÚLTIMA TALLA",
+                latestGrowth?.let { "${it.heightCm} cm" } ?: "—",
+                latestGrowth?.let { "Percentil P${it.heightPercentile}" } ?: "Sin registro"
+            ),
+            Triple(
+                "TRATAMIENTOS",
+                "${treatments.size}",
+                if (activeMedsCount > 0) "$activeMedsCount activo(s)" else "Sin activos"
+            ),
+            Triple(
+                "CONTROL TÉRMICO",
+                "${temperatures.size} reg.",
+                if (feverCount > 0) "$feverCount con fiebre/febr." else "Sin fiebre"
+            )
+        )
+
+        kpiItems.forEachIndexed { index, (kpiTitle, kpiVal, kpiSub) ->
+            val left = marginX + index * (kpiW + kpiGap)
+            val rect = RectF(left, currentY, left + kpiW, currentY + kpiH)
+            canvas.drawRoundRect(rect, 8f, 8f, whiteFillPaint)
+            canvas.drawRoundRect(rect, 8f, 8f, borderPaint)
+
+            canvas.drawText(kpiTitle, left + 10f, currentY + 13f, labelPaint)
+            canvas.drawText(kpiVal, left + 10f, currentY + 28f, kpiValuePaint)
+            val subPaint = Paint(kpiSubPaint).apply {
+                color = if (index == 3 && feverCount > 0) COLOR_ROSE_ALERT else COLOR_TEAL_PRIMARY
+            }
+            canvas.drawText(kpiSub, left + 10f, currentY + 39f, subPaint)
+        }
+
+        currentY += kpiH + 16f
+
+        fun drawSectionHeader(number: String, title: String, countBadge: String) {
             ensureSpace(34f)
-            canvas.drawRoundRect(36f, currentY, 559f, currentY + 22f, 6f, 6f, sectionBarPaint)
-            canvas.drawText(title, 46f, currentY + 15f, sectionTitlePaint)
+            val barRect = RectF(marginX, currentY, pageWidth - marginX, currentY + 22f)
+            accentFillPaint.color = COLOR_TEAL_SOFT
+            canvas.drawRoundRect(barRect, 6f, 6f, accentFillPaint)
+
+            // Indicador numérico compacto
+            accentFillPaint.color = COLOR_TEAL_PRIMARY
+            canvas.drawRoundRect(RectF(marginX, currentY, marginX + 22f, currentY + 22f), 6f, 6f, accentFillPaint)
+            val numW = badgeWhiteBoldPaint.measureText(number)
+            canvas.drawText(number, marginX + (22f - numW) / 2f, currentY + 14.5f, badgeWhiteBoldPaint)
+
+            canvas.drawText(title, marginX + 30f, currentY + 14.5f, sectionTitlePaint)
+
+            val countW = labelPaint.measureText(countBadge)
+            canvas.drawText(countBadge, pageWidth - marginX - countW - 10f, currentY + 14f, labelPaint)
+
             currentY += 28f
         }
 
-        // --- 1. CRECIMIENTO ---
-        drawSectionHeader("📏 1. MÉTRICAS DE CRECIMIENTO Y CURVAS")
+        // ============================================================
+        // SECCIÓN 1: ANTROPOMETRÍA Y CRECIMIENTO (TABLA CLÍNICA)
+        // ============================================================
+        drawSectionHeader("1", "ANTROPOMETRÍA Y CRECIMIENTO (SAP / OMS)", "${growthRecords.size} controles")
+
         if (growthRecords.isEmpty()) {
-            ensureSpace(20f)
-            canvas.drawText("Sin mediciones de crecimiento en el período.", 46f, currentY + 10f, itemDetailPaint)
-            currentY += 18f
+            ensureSpace(22f)
+            canvas.drawText("No se registraron controles de peso y estatura en el período.", marginX + 8f, currentY + 12f, detailPaint)
+            currentY += 22f
         } else {
-            growthRecords.forEach { g ->
-                val cardH = if (!g.notes.isNullOrBlank()) 44f else 32f
-                ensureSpace(cardH + 6f)
-                canvas.drawRoundRect(36f, currentY, 559f, currentY + cardH, 8f, 8f, itemCardBgPaint)
-                canvas.drawRoundRect(36f, currentY, 559f, currentY + cardH, 8f, 8f, cardBorderPaint)
+            // Encabezado de tabla
+            ensureSpace(24f)
+            val colDateX = marginX + 8f
+            val colAgeX = marginX + 84f
+            val colWeightX = marginX + 140f
+            val colHeightX = marginX + 245f
+            val colBmiX = marginX + 350f
+            val colStatusX = marginX + 430f
+
+            accentFillPaint.color = COLOR_SURFACE_TINT
+            canvas.drawRoundRect(RectF(marginX, currentY, pageWidth - marginX, currentY + 18f), 4f, 4f, accentFillPaint)
+            canvas.drawText("FECHA", colDateX, currentY + 12f, tableHeaderPaint)
+            canvas.drawText("EDAD", colAgeX, currentY + 12f, tableHeaderPaint)
+            canvas.drawText("PESO (PERCENTIL)", colWeightX, currentY + 12f, tableHeaderPaint)
+            canvas.drawText("TALLA (PERCENTIL)", colHeightX, currentY + 12f, tableHeaderPaint)
+            canvas.drawText("IMC", colBmiX, currentY + 12f, tableHeaderPaint)
+            canvas.drawText("ESTADO", colStatusX, currentY + 12f, tableHeaderPaint)
+            currentY += 20f
+
+            growthRecords.forEachIndexed { idx, g ->
+                val noteLines = if (!g.notes.isNullOrBlank()) wrapText("Obs.: ${g.notes}", detailPaint, contentWidth - 20f) else emptyList()
+                val rowH = 21f + (noteLines.size * 11f)
+                ensureSpace(rowH + 3f)
+
+                if (idx % 2 == 1) {
+                    accentFillPaint.color = COLOR_SURFACE_TINT
+                    canvas.drawRect(marginX, currentY, pageWidth - marginX, currentY + rowH, accentFillPaint)
+                }
 
                 val weightStr = String.format(Locale.US, "%.3f", g.weightKg).trimEnd('0').trimEnd('.')
-                canvas.drawText("📅 ${g.date} (${g.ageMonths} meses)", 46f, currentY + 14f, itemTitlePaint)
+                val textY = currentY + 13.5f
+                canvas.drawText(g.date, colDateX, textY, valueBoldPaint)
+                canvas.drawText("${g.ageMonths} m", colAgeX, textY, valuePaint)
+                canvas.drawText("$weightStr kg (P${g.weightPercentile})", colWeightX, textY, valuePaint)
+                canvas.drawText("${g.heightCm} cm (P${g.heightPercentile})", colHeightX, textY, valuePaint)
+                canvas.drawText("${g.bmi} (P${g.bmiPercentile})", colBmiX, textY, valuePaint)
 
-                val metrics = "Peso: $weightStr kg (P${g.weightPercentile})    •    Talla: ${g.heightCm} cm (P${g.heightPercentile})    •    IMC: ${g.bmi} kg/m² (P${g.bmiPercentile} • ${g.bmiStatus})"
-                canvas.drawText(metrics, 46f, currentY + 26f, itemDetailPaint)
+                drawPill(
+                    canvas = canvas,
+                    x = colStatusX,
+                    y = currentY + 3.5f,
+                    text = g.weightStatus.take(14),
+                    bgColor = COLOR_EMERALD_SOFT,
+                    textColor = COLOR_EMERALD
+                )
 
-                if (!g.notes.isNullOrBlank()) {
-                    canvas.drawText("Observación: ${g.notes}", 46f, currentY + 38f, labelPaint)
+                var noteY = currentY + 25f
+                noteLines.forEach { line ->
+                    canvas.drawText(line, colDateX, noteY, detailPaint)
+                    noteY += 11f
+                }
+
+                canvas.drawLine(marginX, currentY + rowH, pageWidth - marginX, currentY + rowH, dividerPaint)
+                currentY += rowH + 1f
+            }
+        }
+        currentY += 12f
+
+        // ============================================================
+        // SECCIÓN 2: TRATAMIENTOS FARMACOLÓGICOS
+        // ============================================================
+        drawSectionHeader("2", "TRATAMIENTOS FARMACOLÓGICOS", "${treatments.size} registros")
+
+        if (treatments.isEmpty()) {
+            ensureSpace(22f)
+            canvas.drawText("Sin tratamientos farmacológicos registrados.", marginX + 8f, currentY + 12f, detailPaint)
+            currentY += 22f
+        } else {
+            treatments.forEach { t ->
+                val freqStr = if (t.frequencyMinutes > 0) "cada ${t.frequencyHours}h ${t.frequencyMinutes}m" else "cada ${t.frequencyHours}h"
+                val detailLine = "Dosis: ${t.dosage}  •  Frecuencia: $freqStr  •  Duración: ${t.durationDays} días (${t.startDate} al ${t.endDate})"
+                val detailWrapped = wrapText(detailLine, detailPaint, contentWidth - 28f)
+                val notesWrapped = if (!t.notes.isNullOrBlank()) wrapText("Indicaciones: ${t.notes}", detailPaint, contentWidth - 28f) else emptyList()
+                val cardH = 24f + (detailWrapped.size * 11f) + (notesWrapped.size * 11f) + 6f
+
+                ensureSpace(cardH + 6f)
+                val rect = RectF(marginX, currentY, pageWidth - marginX, currentY + cardH)
+                canvas.drawRoundRect(rect, 8f, 8f, whiteFillPaint)
+                canvas.drawRoundRect(rect, 8f, 8f, borderPaint)
+
+                accentFillPaint.color = COLOR_INDIGO
+                canvas.drawRoundRect(RectF(marginX, currentY, marginX + 4f, currentY + cardH), 2f, 2f, accentFillPaint)
+
+                val titleStr = if (t.formula.isNotBlank()) "${t.name} (${t.formula})" else t.name
+                canvas.drawText(titleStr, marginX + 14f, currentY + 15f, valueBoldPaint)
+
+                val isActive = t.status.equals("ACTIVO", ignoreCase = true)
+                val statusLabel = if (isActive) "ACTIVO" else "CULMINADO"
+                val sW = pillTextPaint.measureText(statusLabel) + 12f
+                drawPill(
+                    canvas = canvas,
+                    x = pageWidth - marginX - sW - 10f,
+                    y = currentY + 5f,
+                    text = statusLabel,
+                    bgColor = if (isActive) COLOR_EMERALD_SOFT else COLOR_SURFACE_TINT,
+                    textColor = if (isActive) COLOR_EMERALD else COLOR_SLATE_MEDIUM
+                )
+
+                var lineY = currentY + 28f
+                detailWrapped.forEach { line ->
+                    canvas.drawText(line, marginX + 14f, lineY, detailPaint)
+                    lineY += 11f
+                }
+                notesWrapped.forEach { line ->
+                    canvas.drawText(line, marginX + 14f, lineY, labelPaint)
+                    lineY += 11f
                 }
                 currentY += cardH + 6f
             }
         }
-        currentY += 8f
+        currentY += 12f
 
-        // --- 2. SALUD Y TRATAMIENTOS ---
-        drawSectionHeader("💊 2. SALUD, TRATAMIENTOS Y FIEBRE")
+        // ============================================================
+        // SECCIÓN 3: CONTROL DE TEMPERATURA Y FIEBRE
+        // ============================================================
+        drawSectionHeader("3", "CONTROL DE TEMPERATURA Y EPISODIOS DE FIEBRE", "${temperatures.size} registros")
 
-        // Medicamentos
-        if (treatments.isNotEmpty()) {
-            treatments.forEach { t ->
-                ensureSpace(36f)
-                canvas.drawRoundRect(36f, currentY, 559f, currentY + 30f, 8f, 8f, itemCardBgPaint)
-                canvas.drawRoundRect(36f, currentY, 559f, currentY + 30f, 8f, 8f, cardBorderPaint)
-                canvas.drawText("💊 ${t.name} (${t.formula}) - Dosis: ${t.dosage} c/${t.frequencyHours}h", 46f, currentY + 13f, itemTitlePaint)
-                canvas.drawText("Duración: ${t.durationDays} días (${t.startDate} al ${t.endDate}) • Estado: ${t.status}", 46f, currentY + 24f, itemDetailPaint)
-                currentY += 36f
-            }
-        }
-
-        // Fiebre
-        if (temperatures.isNotEmpty()) {
+        if (temperatures.isEmpty()) {
+            ensureSpace(22f)
+            canvas.drawText("Sin episodios de temperatura registrados en el período.", marginX + 8f, currentY + 12f, detailPaint)
+            currentY += 22f
+        } else {
             temperatures.forEach { temp ->
-                ensureSpace(34f)
-                canvas.drawRoundRect(36f, currentY, 559f, currentY + 28f, 8f, 8f, itemCardBgPaint)
-                canvas.drawRoundRect(36f, currentY, 559f, currentY + 28f, 8f, 8f, cardBorderPaint)
-                canvas.drawText("🌡️ ${temp.celsius}°C - [${temp.date} ${temp.time} hs]", 46f, currentY + 12f, itemTitlePaint)
-                val med = if (!temp.medicationGiven.isNullOrBlank()) " • Antipirético: ${temp.medicationGiven}" else ""
-                canvas.drawText("Síntomas: ${temp.symptoms}$med", 46f, currentY + 22f, itemDetailPaint)
-                currentY += 34f
+                val isFever = temp.celsius >= 38.0
+                val isMild = temp.celsius >= 37.5 && temp.celsius < 38.0
+                val barColor = when {
+                    isFever -> COLOR_ROSE_ALERT
+                    isMild -> COLOR_AMBER
+                    else -> COLOR_EMERALD
+                }
+                val bgBadge = when {
+                    isFever -> COLOR_ROSE_SOFT
+                    isMild -> COLOR_AMBER_SOFT
+                    else -> COLOR_EMERALD_SOFT
+                }
+                val statusText = when {
+                    isFever -> "FIEBRE"
+                    isMild -> "FEBRÍCULA"
+                    else -> "NORMAL"
+                }
+
+                val medText = temp.medicationGiven?.takeIf { it.isNotBlank() }?.let { "  •  Antitérmico: $it" } ?: ""
+                val infoLine = "Síntomas: ${temp.symptoms.ifBlank { "Sin síntomas declarados" }}$medText"
+                val infoWrapped = wrapText(infoLine, detailPaint, contentWidth - 28f)
+                val notesWrapped = if (!temp.notes.isNullOrBlank()) wrapText("Nota: ${temp.notes}", detailPaint, contentWidth - 28f) else emptyList()
+                val cardH = 24f + (infoWrapped.size * 11f) + (notesWrapped.size * 11f) + 6f
+
+                ensureSpace(cardH + 6f)
+                val rect = RectF(marginX, currentY, pageWidth - marginX, currentY + cardH)
+                canvas.drawRoundRect(rect, 8f, 8f, whiteFillPaint)
+                canvas.drawRoundRect(rect, 8f, 8f, borderPaint)
+
+                accentFillPaint.color = barColor
+                canvas.drawRoundRect(RectF(marginX, currentY, marginX + 4f, currentY + cardH), 2f, 2f, accentFillPaint)
+
+                val tempTitlePaint = Paint(valueBoldPaint).apply {
+                    color = if (isFever) COLOR_ROSE_ALERT else COLOR_SLATE_DARK
+                }
+                canvas.drawText("${temp.celsius} °C  —  ${temp.date} (${temp.time} hs)", marginX + 14f, currentY + 15f, tempTitlePaint)
+
+                val sW = pillTextPaint.measureText(statusText) + 12f
+                drawPill(
+                    canvas = canvas,
+                    x = pageWidth - marginX - sW - 10f,
+                    y = currentY + 5f,
+                    text = statusText,
+                    bgColor = bgBadge,
+                    textColor = barColor
+                )
+
+                var lineY = currentY + 28f
+                infoWrapped.forEach { line ->
+                    canvas.drawText(line, marginX + 14f, lineY, detailPaint)
+                    lineY += 11f
+                }
+                notesWrapped.forEach { line ->
+                    canvas.drawText(line, marginX + 14f, lineY, labelPaint)
+                    lineY += 11f
+                }
+                currentY += cardH + 6f
             }
         }
+        currentY += 12f
 
-        // Turnos
-        if (appointments.isNotEmpty()) {
+        // ============================================================
+        // SECCIÓN 4: CONSULTAS Y TURNOS MÉDICOS
+        // ============================================================
+        drawSectionHeader("4", "CONSULTAS Y TURNOS MÉDICOS", "${appointments.size} registros")
+
+        if (appointments.isEmpty()) {
+            ensureSpace(22f)
+            canvas.drawText("Sin consultas médicas registradas en el período.", marginX + 8f, currentY + 12f, detailPaint)
+            currentY += 22f
+        } else {
             appointments.forEach { appt ->
-                ensureSpace(34f)
-                canvas.drawRoundRect(36f, currentY, 559f, currentY + 28f, 8f, 8f, itemCardBgPaint)
-                canvas.drawRoundRect(36f, currentY, 559f, currentY + 28f, 8f, 8f, cardBorderPaint)
-                canvas.drawText("🩺 ${appt.doctorName} (${appt.specialty}) - [${appt.date} ${appt.time} hs]", 46f, currentY + 12f, itemTitlePaint)
-                canvas.drawText("Lugar: ${appt.clinic} • Motivo: ${appt.reason}", 46f, currentY + 22f, itemDetailPaint)
-                currentY += 34f
+                val isPending = appt.status.equals("pendiente", ignoreCase = true) || appt.status.equals("programada", ignoreCase = true)
+                val infoLine = "Centro: ${appt.clinic.ifBlank { "Consultorio" }}  •  Motivo: ${appt.reason.ifBlank { "Control pediátrico" }}"
+                val infoWrapped = wrapText(infoLine, detailPaint, contentWidth - 28f)
+                val notesWrapped = if (!appt.notes.isNullOrBlank()) wrapText("Nota: ${appt.notes}", detailPaint, contentWidth - 28f) else emptyList()
+                val cardH = 24f + (infoWrapped.size * 11f) + (notesWrapped.size * 11f) + 6f
+
+                ensureSpace(cardH + 6f)
+                val rect = RectF(marginX, currentY, pageWidth - marginX, currentY + cardH)
+                canvas.drawRoundRect(rect, 8f, 8f, whiteFillPaint)
+                canvas.drawRoundRect(rect, 8f, 8f, borderPaint)
+
+                accentFillPaint.color = COLOR_TEAL_PRIMARY
+                canvas.drawRoundRect(RectF(marginX, currentY, marginX + 4f, currentY + cardH), 2f, 2f, accentFillPaint)
+
+                val docHeader = "${appt.doctorName.ifBlank { "Especialista" }} (${appt.specialty.ifBlank { "Pediatría" }})  —  ${appt.date} ${appt.time} hs"
+                canvas.drawText(docHeader, marginX + 14f, currentY + 15f, valueBoldPaint)
+
+                val statusLabel = if (isPending) "PENDIENTE" else "REALIZADO"
+                val sW = pillTextPaint.measureText(statusLabel) + 12f
+                drawPill(
+                    canvas = canvas,
+                    x = pageWidth - marginX - sW - 10f,
+                    y = currentY + 5f,
+                    text = statusLabel,
+                    bgColor = if (isPending) COLOR_INDIGO_SOFT else COLOR_EMERALD_SOFT,
+                    textColor = if (isPending) COLOR_INDIGO else COLOR_EMERALD
+                )
+
+                var lineY = currentY + 28f
+                infoWrapped.forEach { line ->
+                    canvas.drawText(line, marginX + 14f, lineY, detailPaint)
+                    lineY += 11f
+                }
+                notesWrapped.forEach { line ->
+                    canvas.drawText(line, marginX + 14f, lineY, labelPaint)
+                    lineY += 11f
+                }
+                currentY += cardH + 6f
             }
         }
 
-        if (treatments.isEmpty() && temperatures.isEmpty() && appointments.isEmpty()) {
-            ensureSpace(20f)
-            canvas.drawText("Sin registros de salud o tratamientos en el período.", 46f, currentY + 10f, itemDetailPaint)
-            currentY += 18f
-        }
-        currentY += 8f
-
-        // --- 3. RUTINAS DIARIAS ---
-        drawSectionHeader("🌟 3. RUTINAS DIARIAS Y DESARROLLO")
-
-        // Sueño
-        sleepRecords.forEach { s ->
-            ensureSpace(26f)
-            canvas.drawText("• 😴 [${s.date}] ${s.type.uppercase()}: ${s.startTime} - ${s.endTime} (${s.durationMinutes} min) - Calidad: ${s.quality}", 46f, currentY + 10f, itemDetailPaint)
-            currentY += 16f
-        }
-
-        // Comidas (sin hidratación)
-        mealRecords.forEach { m ->
-            ensureSpace(26f)
-            canvas.drawText("• 🍲 [${m.date} ${m.time}] ${m.mealType.uppercase()}: ${m.foods} - Apetito: ${m.appetite}", 46f, currentY + 10f, itemDetailPaint)
-            currentY += 16f
-        }
-
-        // Actividades
-        activityRecords.forEach { a ->
-            ensureSpace(26f)
-            canvas.drawText("• 🎨 [${a.date} ${a.time}] ${a.title} (${a.category}) - ${a.durationMinutes} min", 46f, currentY + 10f, itemDetailPaint)
-            currentY += 16f
-        }
-
-        if (sleepRecords.isEmpty() && mealRecords.isEmpty() && activityRecords.isEmpty()) {
-            ensureSpace(20f)
-            canvas.drawText("Sin registros de rutinas en este período.", 46f, currentY + 10f, itemDetailPaint)
-            currentY += 18f
-        }
-
-        // Footer en la última página
+        // Pie de página en la última hoja
         drawFooter()
         pdfDocument.finishPage(currentPage)
 
-        val pdfFile = File(context.cacheDir, "Reporte_Pediatrico_PequeCare.pdf")
-        FileOutputStream(pdfFile).use { out ->
-            pdfDocument.writeTo(out)
-        }
-        pdfDocument.close()
-
-        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", pdfFile)
-    }
-
-    /**
-     * Versión genérica basada en texto plano usando fuente ARIAL.
-     */
-    fun generatePdfFile(context: Context, reportContent: String): Uri {
-        val pdfDocument = PdfDocument()
-        val pageWidth = 595
-        val pageHeight = 842
-        val lines = reportContent.split("\n")
-
-        val arialRegular = Typeface.create("Arial", Typeface.NORMAL)
-        val arialBold = Typeface.create("Arial", Typeface.BOLD)
-
-        val paint = Paint().apply {
-            color = Color.rgb(30, 41, 59)
-            textSize = 9.5f
-            typeface = arialRegular
-            isAntiAlias = true
-        }
-
-        val headerPaint = Paint().apply {
-            color = Color.rgb(225, 29, 72)
-            textSize = 12f
-            typeface = arialBold
-            isAntiAlias = true
-        }
-
-        var pageNum = 1
-        var lineIndex = 0
-
-        while (lineIndex < lines.size) {
-            val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create()
-            val page = pdfDocument.startPage(pageInfo)
-            val canvas: Canvas = page.canvas
-
-            var y = 45f
-
-            canvas.drawText("PequeCare - Reporte Pediátrico Oficial (Página $pageNum)", 40f, y, headerPaint)
-            y += 22f
-
-            while (lineIndex < lines.size) {
-                val line = lines[lineIndex]
-                if (y > pageHeight - 50) {
-                    break
-                }
-                canvas.drawText(line, 40f, y, paint)
-                y += 14f
-                lineIndex++
-            }
-
-            pdfDocument.finishPage(page)
-            pageNum++
-        }
-
-        val pdfFile = File(context.cacheDir, "Reporte_Pediatrico_PequeCare.pdf")
+        val safeName = (profile?.name ?: "PequeCare").replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val pdfFile = File(context.cacheDir, "Informe_Pediatrico_${safeName}.pdf")
         FileOutputStream(pdfFile).use { out ->
             pdfDocument.writeTo(out)
         }
@@ -532,7 +788,7 @@ object ReportExporter {
         }
         try {
             context.startActivity(intent)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             shareGeneralText(context, reportText)
         }
     }
@@ -549,8 +805,8 @@ object ReportExporter {
         }
         try {
             context.startActivity(intent)
-        } catch (e: Exception) {
-            shareGeneralFile(context, pdfUri, "application/pdf", "Compartir Reporte PDF")
+        } catch (_: Exception) {
+            shareGeneralFile(context, pdfUri, "application/pdf", "Compartir Informe Pediátrico PDF")
         }
     }
 
@@ -567,7 +823,7 @@ object ReportExporter {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
-        context.startActivity(Intent.createChooser(intent, "Enviar reporte por Email"))
+        context.startActivity(Intent.createChooser(intent, "Enviar informe por Email"))
     }
 
     /**
@@ -578,11 +834,11 @@ object ReportExporter {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        context.startActivity(Intent.createChooser(intent, "Compartir Reporte"))
+        context.startActivity(Intent.createChooser(intent, "Compartir Informe"))
     }
 
     /**
-     * Selector general nativo de Android para compartir un archivo (PDF / TXT).
+     * Selector general nativo de Android para compartir un archivo (PDF).
      */
     fun shareGeneralFile(context: Context, uri: Uri, mimeType: String, title: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {

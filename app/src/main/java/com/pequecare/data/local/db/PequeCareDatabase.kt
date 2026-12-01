@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.pequecare.data.local.dao.ActivityDao
 import com.pequecare.data.local.dao.ChildProfileDao
 import com.pequecare.data.local.dao.DoseLogDao
@@ -23,9 +25,6 @@ import com.pequecare.data.local.entity.MedicationTreatmentEntity
 import com.pequecare.data.local.entity.SleepEntity
 import com.pequecare.data.local.entity.TemperatureRecordEntity
 
-import androidx.room.migration.Migration
-import androidx.sqlite.db.SupportSQLiteDatabase
-
 @Database(
     entities = [
         ChildProfileEntity::class,
@@ -38,7 +37,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MealEntity::class,
         ActivityEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class PequeCareDatabase : RoomDatabase() {
@@ -63,6 +62,30 @@ abstract class PequeCareDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Migración 2 -> 3: Índices compuestos para eliminar ordenamientos temporales en SQLite
+         * y acelerar drásticamente las consultas ordenadas por niño y fecha.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_growth_records_childId_date` ON `growth_records` (`childId`, `date`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_medication_treatments_childId_isActive_startDate` ON `medication_treatments` (`childId`, `isActive`, `startDate`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sleep_records_childId_date_startTime` ON `sleep_records` (`childId`, `date`, `startTime`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_meal_records_childId_date_time` ON `meal_records` (`childId`, `date`, `time`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_activity_records_childId_date_time` ON `activity_records` (`childId`, `date`, `time`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_medical_appointments_childId_date_time` ON `medical_appointments` (`childId`, `date`, `time`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_temperature_records_childId_date_time` ON `temperature_records` (`childId`, `date`, `time`)")
+            }
+        }
+
+        private val optimizationCallback = object : Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                super.onOpen(db)
+                db.execSQL("PRAGMA foreign_keys = ON;")
+                db.execSQL("PRAGMA temp_store = MEMORY;")
+            }
+        }
+
         fun getDatabase(context: Context): PequeCareDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -70,8 +93,9 @@ abstract class PequeCareDatabase : RoomDatabase() {
                     PequeCareDatabase::class.java,
                     "pequecare_database"
                 )
-                    .addMigrations(MIGRATION_1_2)
-                    .fallbackToDestructiveMigration()
+                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addCallback(optimizationCallback)
                     .build()
                 INSTANCE = instance
                 instance
