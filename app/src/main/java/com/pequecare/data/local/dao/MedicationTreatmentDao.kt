@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import com.pequecare.data.local.entity.MedicationTreatmentEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -26,7 +27,7 @@ interface MedicationTreatmentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(treatment: MedicationTreatmentEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertAll(treatments: List<MedicationTreatmentEntity>)
 
     @Query("SELECT * FROM medication_treatments ORDER BY startDate DESC")

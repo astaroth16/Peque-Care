@@ -1,6 +1,5 @@
 package com.pequecare.ui.navigation
 
-import android.app.Activity
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -170,6 +169,8 @@ fun PequeCareApp(
     val showUpdateDialog by viewModel.showUpdateDialog.collectAsState()
     val updateToastMessage by viewModel.updateToastMessage.collectAsState()
 
+    var driveBackupItems by remember { mutableStateOf<List<DriveBackupItem>?>(null) }
+
     val googleSignInLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -177,7 +178,12 @@ fun PequeCareApp(
         try {
             val account = task.getResult(ApiException::class.java)
             if (account != null) {
-                viewModel.setAuthModeGoogle(account)
+                viewModel.setAuthModeGoogle(
+                    account = account,
+                    onBackupsFoundOnEmptyDevice = { items ->
+                        driveBackupItems = items
+                    }
+                )
                 Toast.makeText(context, "Sesión iniciada: ${account.email}", Toast.LENGTH_SHORT).show()
             }
         } catch (e: Exception) {
@@ -212,7 +218,6 @@ fun PequeCareApp(
     var activeDialog by remember { mutableStateOf<String?>(null) }
     var editingChildProfile by remember { mutableStateOf<ChildProfileEntity?>(null) }
     var showBackupSelectionDialog by remember { mutableStateOf(false) }
-    var driveBackupItems by remember { mutableStateOf<List<DriveBackupItem>?>(null) }
     var pendingPassphraseRestoreItem by remember { mutableStateOf<DriveBackupItem?>(null) }
     var editingGrowthRecord by remember { mutableStateOf<GrowthRecordEntity?>(null) }
     var editingMedication by remember { mutableStateOf<MedicationTreatmentEntity?>(null) }
@@ -242,15 +247,10 @@ fun PequeCareApp(
             onPassphraseRequired = {
                 pendingPassphraseRestoreItem = item
             },
-            onCompleted = { success, msg, isFull ->
+            onCompleted = { success, msg, _ ->
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                if (success && isFull) {
-                    val activity = context as? Activity
-                    val intent = Intent(context, MainActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                    }
-                    context.startActivity(intent)
-                    activity?.finish()
+                if (success) {
+                    showSettingsSheet = false
                 }
             }
         )
@@ -1312,7 +1312,21 @@ fun PequeCareApp(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
-                                            if (item.isEncrypted) {
+                                            if (item.profileCount == 0) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = MaterialTheme.colorScheme.errorContainer
+                                                ) {
+                                                    Text(
+                                                        text = "0 perfiles • Realiza un nuevo respaldo en el dispositivo original",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            } else if (item.isEncrypted) {
                                                 Surface(
                                                     shape = RoundedCornerShape(6.dp),
                                                     color = EmeraldSuccess.copy(alpha = 0.14f)

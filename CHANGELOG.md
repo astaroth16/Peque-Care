@@ -8,6 +8,17 @@ Todos los cambios notables en este proyecto serán documentados en este archivo.
 
 ---
 
+## [2.1] - 2026-12-02
+### Corregido
+- **Respaldo Familiar en Google Drive (`0 perfiles`):** Se corrigió la sobrescritura automática que ocurría al iniciar sesión en un dispositivo nuevo sin perfiles. Ahora `BackupWorker` respeta un retraso inicial (`setInitialDelay`) y bloquea estrictamente cualquier subida desde una base de datos vacía.
+- **Integridad de Restauración:** Se agregó sanitización anti-nulos para respaldos legacy, filtrado referencial estricto (`PRAGMA foreign_keys = ON`) y `@Upsert` en tratamientos para proteger `dose_logs`.
+
+### Mejorado
+- **Recuperación automática en dispositivo nuevo:** Al iniciar sesión con Google en un equipo vacío, PequeCare detecta automáticamente tus respaldos cifrados en Drive y ofrece restaurarlos en un toque.
+- **Confirmación detallada de copias:** Al respaldar se muestra la cantidad exacta verificada de perfiles y registros guardados, y el selector de restauración advierte si algún archivo antiguo tiene `0 perfiles`.
+
+---
+
 ## [2.0] - 2026-12-01
 ### Añadido
 - **Actualizador OTA desde GitHub:** Verificación automática y manual de nuevas versiones desde GitHub Releases (con respaldo en `releases/version.json`), descarga con barra de progreso e instalación directa desde la app.

@@ -14,6 +14,7 @@ import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.common.api.Scope
 import com.google.api.services.drive.DriveScopes
 import com.pequecare.data.local.db.PequeCareDatabase
+import com.pequecare.data.remote.google.EmptyDatabaseBackupException
 import com.pequecare.data.remote.google.GoogleDriveBackupRepository
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -28,7 +29,11 @@ class BackupWorker(
         const val WORK_NAME = "pequecare_auto_backup"
         private val DATE_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
-        fun schedulePeriodicBackup(context: Context, frequency: String) {
+        fun schedulePeriodicBackup(
+            context: Context,
+            frequency: String,
+            replaceExisting: Boolean = false
+        ) {
             val workManager = WorkManager.getInstance(context)
 
             if (frequency.equals("none", ignoreCase = true) || frequency.isBlank()) {
@@ -48,14 +53,23 @@ class BackupWorker(
                 .setRequiresBatteryNotLow(true)
                 .build()
 
+            // CRÍTICO: Siempre establecer setInitialDelay para que al iniciar sesión en un dispositivo nuevo
+            // WorkManager NUNCA ejecute un backup inmediato antes de que el usuario pueda restaurar sus datos.
             val workRequest = PeriodicWorkRequestBuilder<BackupWorker>(repeatInterval, timeUnit)
+                .setInitialDelay(repeatInterval, timeUnit)
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
                 .build()
 
+            val policy = if (replaceExisting) {
+                ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE
+            } else {
+                ExistingPeriodicWorkPolicy.KEEP
+            }
+
             workManager.enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.UPDATE,
+                policy,
                 workRequest
             )
         }
@@ -75,14 +89,27 @@ class BackupWorker(
                 return Result.failure()
             }
 
-            val repo = GoogleDriveBackupRepository(context)
             val db = PequeCareDatabase.getDatabase(context)
+
+            // Protección anti-sobrescritura: nunca respaldar automáticamente una base vacía (0 perfiles)
+            val profilesCount = db.childProfileDao().getAllChildProfilesOnce().size
+            if (profilesCount == 0) {
+                android.util.Log.i(
+                    "BackupWorker",
+                    "Base local vacía (0 perfiles). Se omite el respaldo automático para proteger la copia en Google Drive."
+                )
+                return Result.success()
+            }
+
+            val repo = GoogleDriveBackupRepository(context)
             val result = repo.uploadDatabaseBackup(account, db)
 
             if (result.isSuccess) {
                 val formattedNow = LocalDateTime.now().format(DATE_TIME_FORMATTER)
                 val prefs = context.getSharedPreferences("pequecare_prefs", Context.MODE_PRIVATE)
                 prefs.edit { putString("last_drive_backup_date", formattedNow) }
+                Result.success()
+            } else if (result.exceptionOrNull() is EmptyDatabaseBackupException) {
                 Result.success()
             } else {
                 Result.retry()

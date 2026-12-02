@@ -294,7 +294,10 @@ class PequeCareViewModel(application: Application) : AndroidViewModel(applicatio
         prefs.edit { putString("auth_mode", "GUEST") }
     }
 
-    fun setAuthModeGoogle(account: GoogleSignInAccount) {
+    fun setAuthModeGoogle(
+        account: GoogleSignInAccount,
+        onBackupsFoundOnEmptyDevice: (List<DriveBackupItem>) -> Unit = {}
+    ) {
         _authMode.value = "GOOGLE"
         _googleUserEmail.value = account.email
         _googleUserName.value = account.displayName
@@ -303,7 +306,22 @@ class PequeCareViewModel(application: Application) : AndroidViewModel(applicatio
             putString("google_user_email", account.email)
             putString("google_user_name", account.displayName)
         }
-        BackupWorker.schedulePeriodicBackup(getApplication(), _backupFrequency.value)
+        // Programar respaldo periódico con retraso inicial (nunca se ejecuta de inmediato al iniciar sesión)
+        BackupWorker.schedulePeriodicBackup(getApplication(), _backupFrequency.value, replaceExisting = false)
+
+        // Si es un dispositivo nuevo (base local vacía), buscar automáticamente copias existentes en Drive
+        viewModelScope.launch {
+            val localProfiles = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                childProfileDao.getAllChildProfilesOnce()
+            }
+            if (localProfiles.isEmpty()) {
+                val res = driveBackupRepository.listAvailableBackups(account)
+                val validItems = res.getOrDefault(emptyList()).filter { (it.profileCount ?: 1) > 0 }
+                if (validItems.isNotEmpty()) {
+                    onBackupsFoundOnEmptyDevice(validItems)
+                }
+            }
+        }
     }
 
     fun logoutGoogle() {
@@ -322,7 +340,7 @@ class PequeCareViewModel(application: Application) : AndroidViewModel(applicatio
         _backupFrequency.value = newFreq
         prefs.edit { putString("backup_frequency", newFreq) }
         if (_authMode.value == "GOOGLE") {
-            BackupWorker.schedulePeriodicBackup(getApplication(), newFreq)
+            BackupWorker.schedulePeriodicBackup(getApplication(), newFreq, replaceExisting = true)
         }
     }
 
@@ -333,10 +351,16 @@ class PequeCareViewModel(application: Application) : AndroidViewModel(applicatio
             val res = driveBackupRepository.uploadDatabaseBackup(account, db)
             _isBackupLoading.value = false
             if (res.isSuccess) {
+                val summary = res.getOrNull()
                 val nowStr = LocalDateTime.now().format(DATE_TIME_FORMATTER)
                 _lastBackupDate.value = nowStr
                 prefs.edit { putString("last_drive_backup_date", nowStr) }
-                _backupStateMessage.value = "Copia familiar cifrada guardada con éxito"
+                _backupStateMessage.value = if (summary != null) {
+                    val pLabel = if (summary.profileCount == 1) "perfil" else "perfiles"
+                    "Copia familiar cifrada guardada (${summary.profileCount} $pLabel, ${summary.totalRecords} reg.)"
+                } else {
+                    "Copia familiar cifrada guardada con éxito"
+                }
             } else {
                 _backupStateMessage.value = "Error al subir respaldo: ${res.exceptionOrNull()?.localizedMessage ?: "Desconocido"}"
             }
@@ -353,10 +377,15 @@ class PequeCareViewModel(application: Application) : AndroidViewModel(applicatio
             val res = driveBackupRepository.uploadChildBackup(account, db, child)
             _isBackupLoading.value = false
             if (res.isSuccess) {
+                val summary = res.getOrNull()
                 val nowStr = LocalDateTime.now().format(DATE_TIME_FORMATTER)
                 _lastBackupDate.value = nowStr
                 prefs.edit { putString("last_drive_backup_date", nowStr) }
-                _backupStateMessage.value = "Ficha cifrada de ${child.name} respaldada con éxito"
+                _backupStateMessage.value = if (summary != null) {
+                    "Ficha cifrada de ${child.name} respaldada (${summary.totalRecords} registros)"
+                } else {
+                    "Ficha cifrada de ${child.name} respaldada con éxito"
+                }
             } else {
                 _backupStateMessage.value = "Error al subir ficha: ${res.exceptionOrNull()?.localizedMessage ?: "Desconocido"}"
             }

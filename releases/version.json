@@ -1,10 +1,10 @@
 {
-  "versionName": "2.0",
-  "versionCode": 6,
-  "releaseName": "PequeCare v2.0 — Rediseño Pediátrico, Respaldos E2EE y Actualizador OTA",
-  "releaseNotes": "• Actualizador OTA integrado desde GitHub Releases (revisa, descarga e instala nuevas versiones desde Ajustes).\n• Rediseño integral minimalista en paleta clínica PediatricTeal.\n• Nuevo Informe Pediátrico Clínico A4 (PDF y WhatsApp) enfocado en crecimiento, tratamientos, fiebre y consultas.\n• Respaldos en Google Drive cifrados E2EE (AES-256-GCM + GZIP) con opción de Clave Maestra Personal.\n• Cronómetro de sueño persistente en segundo plano con controles en la notificación.\n• Base de datos Room v3 optimizada con índices compuestos y curvas oficiales SAP/Argentina.",
-  "apkUrl": "https://github.com/astaroth16/Peque-Care/releases/download/v2.0/PequeCare-v2.0.apk",
-  "apkSizeBytes": 67548384,
-  "htmlUrl": "https://github.com/astaroth16/Peque-Care/releases/tag/v2.0",
-  "publishedAt": "2026-12-01T19:30:00-03:00"
+  "versionName": "2.1",
+  "versionCode": 7,
+  "releaseName": "PequeCare v2.1 — Corrección Crítica de Respaldos en Google Drive",
+  "releaseNotes": "• Corregido el problema de sobrescritura con 0 perfiles al iniciar sesión en un dispositivo nuevo.\n• Protección estricta en BackupWorker (retraso inicial + bloqueo de subidas desde bases vacías).\n• Detección automática de respaldos existentes en Google Drive al iniciar sesión en un equipo nuevo.\n• Sanitización de respaldos legacy, integridad referencial estricta y confirmación con conteo verificado de perfiles y registros.",
+  "apkUrl": "https://github.com/astaroth16/Peque-Care/releases/download/v2.1/PequeCare-v2.1.apk",
+  "apkSizeBytes": 67564628,
+  "htmlUrl": "https://github.com/astaroth16/Peque-Care/releases/tag/v2.1",
+  "publishedAt": "2026-12-02T20:55:00-03:00"
 }

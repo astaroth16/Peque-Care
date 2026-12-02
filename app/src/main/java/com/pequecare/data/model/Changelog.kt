@@ -24,9 +24,21 @@ enum class ChangeType(val label: String, val emoji: String) {
 object ChangelogProvider {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "2.1",
+            date = "02 de Diciembre, 2026",
+            isLatest = true,
+            highlights = "Corrección crítica en respaldos de Google Drive, protección anti-sobrescritura vacía y detección automática de copias en dispositivos nuevos.",
+            changes = listOf(
+                ChangeItem(ChangeType.FIX, "Corregido el problema de copias con 0 perfiles al iniciar sesión en un dispositivo nuevo (protección en BackupWorker y repositorio Drive)."),
+                ChangeItem(ChangeType.SECURITY, "Bloqueo estricto contra sobrescritura de respaldos en la nube desde bases vacías y validación de integridad antes de subir."),
+                ChangeItem(ChangeType.FEATURE, "Detección automática de copias existentes en Google Drive al iniciar sesión en un teléfono nuevo."),
+                ChangeItem(ChangeType.IMPROVEMENT, "Sanitización de respaldos legacy, integridad referencial estricta y confirmación con conteo real de perfiles y registros.")
+            )
+        ),
+        ChangelogEntry(
             version = "2.0",
             date = "01 de Diciembre, 2026",
-            isLatest = true,
+            isLatest = false,
             highlights = "Rediseño pediátrico integral, respaldos cifrados E2EE AES-256 en Google Drive, informe clínico A4 renovado, cronómetro persistente de sueño y actualizaciones OTA desde GitHub.",
             changes = listOf(
                 ChangeItem(ChangeType.FEATURE, "Actualizaciones directas desde GitHub: revisa, descarga e instala nuevas versiones desde Ajustes."),

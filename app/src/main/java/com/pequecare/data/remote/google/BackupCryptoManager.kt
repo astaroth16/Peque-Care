@@ -291,11 +291,17 @@ class BackupCryptoManager(context: Context) {
     }
 
     private fun gzipDecompress(compressed: ByteArray): ByteArray {
-        val baos = ByteArrayOutputStream(compressed.size * 3)
+        val maxOutputBytes = 50 * 1024 * 1024 // Límite de seguridad 50 MB contra zip-bombs
+        val baos = ByteArrayOutputStream((compressed.size * 3).coerceAtLeast(256))
         GZIPInputStream(ByteArrayInputStream(compressed)).use { gis ->
             val buffer = ByteArray(8192)
+            var totalRead = 0
             var read: Int
             while (gis.read(buffer).also { read = it } != -1) {
+                totalRead += read
+                if (totalRead > maxOutputBytes) {
+                    throw BackupDecryptionFailedException("El archivo de respaldo excede el tamaño máximo permitido.")
+                }
                 baos.write(buffer, 0, read)
             }
         }

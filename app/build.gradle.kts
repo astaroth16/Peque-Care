@@ -13,8 +13,8 @@ android {
         applicationId = "com.pequecare"
         minSdk = 30 // Android 11+
         targetSdk = 35
-        versionCode = 6
-        versionName = "2.0"
+        versionCode = 7
+        versionName = "2.1"
 
         buildConfigField("String", "GITHUB_REPO", "\"astaroth16/Peque-Care\"")
 
