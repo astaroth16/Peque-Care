@@ -1,12 +1,12 @@
 [versions]
-agp = "8.13.2"
-kotlin = "2.0.21"
-ksp = "2.0.21-1.0.27"
+agp = "9.5.3"
+kotlin = "2.5.0"
+ksp = "2.3.15"
 coreKtx = "1.15.0"
 lifecycleRuntimeKtx = "2.8.7"
 activityCompose = "1.10.0"
 composeBom = "2025.02.00"
-room = "2.6.1"
+room = "2.8.5"
 playServicesAuth = "21.3.0"
 googleApiClientAndroid = "2.7.0"
 googleServicesDrive = "v3-rev20240509-2.0.0"
@@ -43,6 +43,5 @@ androidx-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }

@@ -24,9 +24,22 @@ enum class ChangeType(val label: String, val emoji: String) {
 object ChangelogProvider {
     val entries: List<ChangelogEntry> = listOf(
         ChangelogEntry(
+            version = "3.0",
+            date = "09 de Diciembre, 2026",
+            isLatest = true,
+            highlights = "Carnet Nacional de Vacunación (Argentina 2026), sección completa de Seguimiento de Bebés (0–2 años) con activación automática, Room v4 + Drive E2EE y migración a Gradle 9.9.3.",
+            changes = listOf(
+                ChangeItem(ChangeType.FEATURE, "Carnet de Vacunación oficial de Argentina (actualización 2026) con progreso, alertas por edad, vacunas adicionales e integración en el Informe Pediátrico PDF/WhatsApp."),
+                ChangeItem(ChangeType.FEATURE, "Seguimiento de Bebés (0–2 años): lactancia materna con cronómetro dual, fórmula/leches en ml, Banco de Leche Materna con vencimientos automáticos SAP y registro de pañales/cuidados del recién nacido."),
+                ChangeItem(ChangeType.DESIGN, "Modo Bebé oculto por defecto: se activa automáticamente al registrar un bebé de 0 a 24 meses para no recargar la interfaz de niños más grandes."),
+                ChangeItem(ChangeType.SECURITY, "Base de datos Room v4 (MIGRATION_3_4) y respaldo cifrado AES-256-GCM en Google Drive con soporte para vacunas y cuidados del bebé."),
+                ChangeItem(ChangeType.IMPROVEMENT, "Migración completa del motor de compilación a Gradle 9.9.3, AGP 9.5.3, Kotlin 2.5.0, KSP 2.3.15 y Room 2.8.5.")
+            )
+        ),
+        ChangelogEntry(
             version = "2.1",
             date = "02 de Diciembre, 2026",
-            isLatest = true,
+            isLatest = false,
             highlights = "Corrección crítica en respaldos de Google Drive, protección anti-sobrescritura vacía y detección automática de copias en dispositivos nuevos.",
             changes = listOf(
                 ChangeItem(ChangeType.FIX, "Corregido el problema de copias con 0 perfiles al iniciar sesión en un dispositivo nuevo (protección en BackupWorker y repositorio Drive)."),

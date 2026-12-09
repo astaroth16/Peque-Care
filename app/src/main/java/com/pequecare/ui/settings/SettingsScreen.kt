@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChildCare
+import androidx.compose.material.icons.rounded.ChildFriendly
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -86,6 +87,7 @@ import com.pequecare.ui.theme.EmeraldSuccess
 import com.pequecare.ui.theme.IndigoPrimary
 import com.pequecare.ui.theme.RosePrimary
 import com.pequecare.util.AppUpdateState
+import com.pequecare.util.BabyCareGuidelines
 import com.pequecare.util.BatteryOptimizationHelper
 
 @Composable
@@ -94,6 +96,7 @@ fun SettingsScreen(
     isDarkTheme: Boolean,
     onToggleDarkTheme: () -> Unit,
     onEditProfileClick: () -> Unit,
+    onToggleBabyTracking: (Boolean) -> Unit = {},
     onOpenReportsClick: () -> Unit,
     googleUserEmail: String?,
     googleUserName: String?,
@@ -279,6 +282,54 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+
+                // Control sutil para ocultar/reactivar Modo Bebé solo si ya está activo o el peque tiene <= 24 meses
+                val showBabyToggle = profile.isBabyTrackingEnabled ||
+                    BabyCareGuidelines.isEligibleForAutoBabyTracking(profile.birthDate)
+                if (showBabyToggle) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = RosePrimary.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, RosePrimary.copy(alpha = 0.22f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChildFriendly,
+                                contentDescription = null,
+                                tint = RosePrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Seguimiento de Bebé (0–2 años)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Lactancia, fórmula, banco de leche y pañales",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = profile.isBabyTrackingEnabled,
+                                onCheckedChange = onToggleBabyTracking,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                    checkedTrackColor = RosePrimary
+                                )
+                            )
+                        }
+                    }
                 }
             } else {
                 Text(

@@ -22,20 +22,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BabyChangingStation
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bloodtype
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ChildCare
+import androidx.compose.material.icons.rounded.ChildFriendly
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.Vaccines
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -67,14 +73,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pequecare.data.local.entity.BabyFeedingEntity
 import com.pequecare.data.local.entity.ChildProfileEntity
+import com.pequecare.data.local.entity.DiaperCareEntity
 import com.pequecare.data.local.entity.GrowthRecordEntity
 import com.pequecare.data.local.entity.MedicationTreatmentEntity
+import com.pequecare.data.local.entity.MilkExtractionEntity
+import com.pequecare.data.local.entity.VaccineRecordEntity
 import com.pequecare.ui.theme.AmberAccent
 import com.pequecare.ui.theme.EmeraldSuccess
 import com.pequecare.ui.theme.IndigoPrimary
 import com.pequecare.ui.theme.PastelLavender
 import com.pequecare.ui.theme.RosePrimary
+import com.pequecare.util.ArgentinaVaccineCalendar
+import com.pequecare.util.BabyCareGuidelines
+import com.pequecare.util.VaccineDueStatus
+import com.pequecare.util.WhoGrowthStandards
 import java.time.LocalDate
 import java.time.Period
 import java.util.Locale
@@ -100,7 +114,14 @@ fun DashboardScreen(
     allProfiles: List<ChildProfileEntity> = emptyList(),
     latestGrowth: GrowthRecordEntity?,
     activeMedications: List<MedicationTreatmentEntity>,
+    vaccineRecords: List<VaccineRecordEntity> = emptyList(),
+    babyFeedings: List<BabyFeedingEntity> = emptyList(),
+    milkExtractions: List<MilkExtractionEntity> = emptyList(),
+    diaperCareRecords: List<DiaperCareEntity> = emptyList(),
     onAddRecordClick: (type: String) -> Unit,
+    onOpenVaccinesClick: () -> Unit = {},
+    onOpenBabyCareClick: () -> Unit = {},
+    onQuickBabyAction: (action: String) -> Unit = {},
     onSelectChild: (String) -> Unit = {},
     onAddChildClick: () -> Unit = {},
     onEditChildClick: (ChildProfileEntity) -> Unit = {},
@@ -140,8 +161,28 @@ fun DashboardScreen(
             WelcomeOnboardingCard(onAddChildClick = onAddChildClick)
         }
 
+        // 1.5 Tarjeta de Seguimiento del Bebé (0–2 años) — SOLO visible cuando está activada para el perfil
+        if (profile?.isBabyTrackingEnabled == true) {
+            BabyCareDashboardCard(
+                feedings = babyFeedings,
+                extractions = milkExtractions,
+                diaperCareRecords = diaperCareRecords,
+                onQuickBabyAction = onQuickBabyAction,
+                onOpenBabyCareClick = onOpenBabyCareClick
+            )
+        }
+
         // 2. Registro Rápido del Día (Cuadrícula minimalista pediátrica)
         QuickActionsSection(onAddRecordClick = onAddRecordClick)
+
+        // 2.5 Resumen del Carnet de Vacunación (Calendario Nacional Argentina)
+        if (profile != null) {
+            VaccinesSummaryCard(
+                profile = profile,
+                vaccineRecords = vaccineRecords,
+                onOpenVaccinesClick = onOpenVaccinesClick
+            )
+        }
 
         // 3. Resumen de Crecimiento y Percentiles
         GrowthSummaryCard(
@@ -157,6 +198,260 @@ fun DashboardScreen(
         )
 
         Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun BabyCareDashboardCard(
+    feedings: List<BabyFeedingEntity>,
+    extractions: List<MilkExtractionEntity>,
+    diaperCareRecords: List<DiaperCareEntity>,
+    onQuickBabyAction: (String) -> Unit,
+    onOpenBabyCareClick: () -> Unit
+) {
+    val today = remember { LocalDate.now().toString() }
+    val todayFeedings = remember(feedings, today) { feedings.filter { it.date == today } }
+    val todayBreastCount = remember(todayFeedings) { todayFeedings.count { it.feedingType == "lactancia" } }
+    val todayBottleMl = remember(todayFeedings) { todayFeedings.mapNotNull { it.amountMl }.sum() }
+    val todayWetDiapers = remember(diaperCareRecords, today) {
+        diaperCareRecords.count {
+            it.date == today && it.recordCategory == "panal" && (it.diaperType == "pis" || it.diaperType == "ambos")
+        }
+    }
+    val storedMilkMl = remember(extractions) {
+        extractions
+            .filter { it.status == "almacenada" && !BabyCareGuidelines.isMilkBatchExpired(it.expirationDate, it.status) }
+            .sumOf { it.totalAmountMl }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, RosePrimary.copy(alpha = 0.28f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = RosePrimary.copy(alpha = 0.14f),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChildFriendly,
+                                contentDescription = null,
+                                tint = RosePrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = "Cuidados del Bebé (Hoy)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Pecho: $todayBreastCount • Mamadera: ${todayBottleMl} ml • Pañales: $todayWetDiapers/6 • Banco: ${storedMilkMl} ml",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                TextButton(onClick = onOpenBabyCareClick) {
+                    Text("Abrir", fontWeight = FontWeight.Bold)
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BabyMiniActionChip(
+                    icon = Icons.Rounded.ChildFriendly,
+                    label = "Pecho",
+                    tint = RosePrimary,
+                    onClick = { onQuickBabyAction("lactancia") },
+                    modifier = Modifier.weight(1f)
+                )
+                BabyMiniActionChip(
+                    icon = Icons.Rounded.LocalDrink,
+                    label = "Fórmula",
+                    tint = IndigoPrimary,
+                    onClick = { onQuickBabyAction("formula") },
+                    modifier = Modifier.weight(1f)
+                )
+                BabyMiniActionChip(
+                    icon = Icons.Rounded.Science,
+                    label = "Banco",
+                    tint = MaterialTheme.colorScheme.primary,
+                    onClick = { onQuickBabyAction("extraction") },
+                    modifier = Modifier.weight(1f)
+                )
+                BabyMiniActionChip(
+                    icon = Icons.Rounded.BabyChangingStation,
+                    label = "Pañal",
+                    tint = AmberAccent,
+                    onClick = { onQuickBabyAction("diaper") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BabyMiniActionChip(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = tint.copy(alpha = 0.11f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.22f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 9.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun VaccinesSummaryCard(
+    profile: ChildProfileEntity,
+    vaccineRecords: List<VaccineRecordEntity>,
+    onOpenVaccinesClick: () -> Unit
+) {
+    val ageMonths = remember(profile.birthDate) {
+        WhoGrowthStandards.calculateAgeMonths(profile.birthDate, LocalDate.now().toString())
+    }
+    val schedule = remember(profile.birthDate) {
+        ArgentinaVaccineCalendar.getScheduleForBirthDate(profile.birthDate)
+    }
+    val savedByKey = remember(vaccineRecords) {
+        vaccineRecords.filter { !it.catalogKey.isNullOrBlank() }.associateBy { it.catalogKey!! }
+    }
+    val mandatoryDoses = remember(schedule) { schedule.filter { !it.isOptionalRegional } }
+    val appliedCount = remember(mandatoryDoses, savedByKey) {
+        mandatoryDoses.count { savedByKey[it.catalogKey]?.status == "aplicada" }
+    }
+    val dueNowCount = remember(mandatoryDoses, savedByKey, ageMonths) {
+        mandatoryDoses.count { dose ->
+            val st = ArgentinaVaccineCalendar.evaluateDueStatus(
+                recommendedAgeMonths = dose.recommendedAgeMonths,
+                childAgeMonths = ageMonths,
+                isApplied = savedByKey[dose.catalogKey]?.status == "aplicada",
+                isOptionalRegional = dose.isOptionalRegional
+            )
+            st == VaccineDueStatus.DUE_NOW
+        }
+    }
+
+    Card(
+        onClick = onOpenVaccinesClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Vaccines,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Carnet de Vacunación (AR)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "$appliedCount de ${mandatoryDoses.size} dosis obligatorias aplicadas",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (dueNowCount > 0) AmberAccent.copy(alpha = 0.15f) else EmeraldSuccess.copy(alpha = 0.14f)
+            ) {
+                Text(
+                    text = if (dueNowCount > 0) "$dueNowCount pend." else "Al día",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (dueNowCount > 0) AmberAccent else EmeraldSuccess,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = "Abrir Carnet de Vacunas",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 

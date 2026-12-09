@@ -18,5 +18,6 @@ data class ChildProfileEntity(
     val clinicName: String = "",
     val insuranceNumber: String = "",
     val notes: String? = null,
-    val avatarUrl: String? = null
+    val avatarUrl: String? = null,
+    val isBabyTrackingEnabled: Boolean = false
 )

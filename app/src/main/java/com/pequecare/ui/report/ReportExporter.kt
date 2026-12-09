@@ -15,6 +15,7 @@ import com.pequecare.data.local.entity.GrowthRecordEntity
 import com.pequecare.data.local.entity.MedicalAppointmentEntity
 import com.pequecare.data.local.entity.MedicationTreatmentEntity
 import com.pequecare.data.local.entity.TemperatureRecordEntity
+import com.pequecare.data.local.entity.VaccineRecordEntity
 import com.pequecare.ui.dashboard.formatChildAge
 import java.io.File
 import java.io.FileOutputStream
@@ -52,7 +53,8 @@ object ReportExporter {
         growthRecords: List<GrowthRecordEntity>,
         appointments: List<MedicalAppointmentEntity>,
         temperatures: List<TemperatureRecordEntity>,
-        treatments: List<MedicationTreatmentEntity>
+        treatments: List<MedicationTreatmentEntity>,
+        vaccines: List<VaccineRecordEntity> = emptyList()
     ): String {
         val sb = StringBuilder()
         val fullName = "${profile?.name ?: "Sin nombre"} ${profile?.lastName ?: ""}".trim()
@@ -135,6 +137,22 @@ object ReportExporter {
             }
         }
         sb.appendLine()
+
+        // 5. CARNET DE VACUNACIÓN (CALENDARIO NACIONAL ARGENTINA)
+        val appliedVaccines = vaccines.filter { it.status == "aplicada" }
+        sb.appendLine("*5. CARNET DE VACUNACIÓN (CALENDARIO NACIONAL AR)*")
+        if (appliedVaccines.isEmpty()) {
+            sb.appendLine("Sin dosis de vacunas registradas como aplicadas.")
+        } else {
+            appliedVaccines.forEach { v ->
+                val datePart = v.appliedDate?.takeIf { it.isNotBlank() } ?: "Fecha N/D"
+                val lotPart = v.lotNumber.takeIf { it.isNotBlank() }?.let { " | Lote: $it" } ?: ""
+                val centerPart = v.healthCenter.takeIf { it.isNotBlank() }?.let { " | $it" } ?: ""
+                sb.appendLine("• ${v.name} (${v.doseLabel}) — Aplicada: $datePart$lotPart$centerPart")
+                if (!v.notes.isNullOrBlank()) sb.appendLine("  Obs.: ${v.notes}")
+            }
+        }
+        sb.appendLine()
         sb.appendLine("——————————————————————")
         sb.appendLine("Generado con PequeCare • ${LocalDate.now()}")
 
@@ -153,7 +171,8 @@ object ReportExporter {
         growthRecords: List<GrowthRecordEntity>,
         appointments: List<MedicalAppointmentEntity>,
         temperatures: List<TemperatureRecordEntity>,
-        treatments: List<MedicationTreatmentEntity>
+        treatments: List<MedicationTreatmentEntity>,
+        vaccines: List<VaccineRecordEntity> = emptyList()
     ): Uri {
         val pdfDocument = PdfDocument()
         val pageWidth = 595
@@ -748,6 +767,61 @@ object ReportExporter {
                     text = statusLabel,
                     bgColor = if (isPending) COLOR_INDIGO_SOFT else COLOR_EMERALD_SOFT,
                     textColor = if (isPending) COLOR_INDIGO else COLOR_EMERALD
+                )
+
+                var lineY = currentY + 28f
+                infoWrapped.forEach { line ->
+                    canvas.drawText(line, marginX + 14f, lineY, detailPaint)
+                    lineY += 11f
+                }
+                notesWrapped.forEach { line ->
+                    canvas.drawText(line, marginX + 14f, lineY, labelPaint)
+                    lineY += 11f
+                }
+                currentY += cardH + 6f
+            }
+        }
+        currentY += 12f
+
+        // ============================================================
+        // SECCIÓN 5: CARNET DE VACUNACIÓN (CALENDARIO NACIONAL AR)
+        // ============================================================
+        val appliedVaccinesPdf = vaccines.filter { it.status == "aplicada" }
+        drawSectionHeader("5", "CARNET DE VACUNACIÓN (CALENDARIO NACIONAL AR)", "${appliedVaccinesPdf.size} aplicadas")
+
+        if (appliedVaccinesPdf.isEmpty()) {
+            ensureSpace(22f)
+            canvas.drawText("Sin vacunas registradas como aplicadas.", marginX + 8f, currentY + 12f, detailPaint)
+            currentY += 22f
+        } else {
+            appliedVaccinesPdf.forEach { v ->
+                val datePart = v.appliedDate?.takeIf { it.isNotBlank() } ?: "Fecha N/D"
+                val lotPart = v.lotNumber.takeIf { it.isNotBlank() }?.let { "  •  Lote: $it" } ?: ""
+                val centerPart = v.healthCenter.takeIf { it.isNotBlank() }?.let { "  •  Centro: $it" } ?: ""
+                val infoLine = "Etapa: ${v.stageLabel.ifBlank { "Calendario" }}  •  Aplicada: $datePart$lotPart$centerPart"
+                val infoWrapped = wrapText(infoLine, detailPaint, contentWidth - 28f)
+                val notesWrapped = if (!v.notes.isNullOrBlank()) wrapText("Obs.: ${v.notes}", detailPaint, contentWidth - 28f) else emptyList()
+                val cardH = 24f + (infoWrapped.size * 11f) + (notesWrapped.size * 11f) + 6f
+
+                ensureSpace(cardH + 6f)
+                val rect = RectF(marginX, currentY, pageWidth - marginX, currentY + cardH)
+                canvas.drawRoundRect(rect, 8f, 8f, whiteFillPaint)
+                canvas.drawRoundRect(rect, 8f, 8f, borderPaint)
+
+                accentFillPaint.color = COLOR_EMERALD
+                canvas.drawRoundRect(RectF(marginX, currentY, marginX + 4f, currentY + cardH), 2f, 2f, accentFillPaint)
+
+                canvas.drawText("${v.name} — ${v.doseLabel}", marginX + 14f, currentY + 15f, valueBoldPaint)
+
+                val statusLabel = "APLICADA"
+                val sW = pillTextPaint.measureText(statusLabel) + 12f
+                drawPill(
+                    canvas = canvas,
+                    x = pageWidth - marginX - sW - 10f,
+                    y = currentY + 5f,
+                    text = statusLabel,
+                    bgColor = COLOR_EMERALD_SOFT,
+                    textColor = COLOR_EMERALD
                 )
 
                 var lineY = currentY + 28f

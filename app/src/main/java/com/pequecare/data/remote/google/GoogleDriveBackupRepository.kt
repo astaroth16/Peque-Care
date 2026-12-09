@@ -16,14 +16,18 @@ import com.google.api.services.drive.DriveScopes
 import com.google.gson.Gson
 import com.pequecare.data.local.db.PequeCareDatabase
 import com.pequecare.data.local.entity.ActivityEntity
+import com.pequecare.data.local.entity.BabyFeedingEntity
 import com.pequecare.data.local.entity.ChildProfileEntity
+import com.pequecare.data.local.entity.DiaperCareEntity
 import com.pequecare.data.local.entity.DoseLogEntity
 import com.pequecare.data.local.entity.GrowthRecordEntity
 import com.pequecare.data.local.entity.MealEntity
 import com.pequecare.data.local.entity.MedicalAppointmentEntity
 import com.pequecare.data.local.entity.MedicationTreatmentEntity
+import com.pequecare.data.local.entity.MilkExtractionEntity
 import com.pequecare.data.local.entity.SleepEntity
 import com.pequecare.data.local.entity.TemperatureRecordEntity
+import com.pequecare.data.local.entity.VaccineRecordEntity
 import com.pequecare.util.WhoGrowthStandards
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -57,7 +61,7 @@ data class BackupUploadResult(
  */
 @Keep
 data class ChildBackupPackage(
-    val version: Int = 2,
+    val version: Int = 3,
     val backupDate: String? = null,
     val profile: ChildProfileEntity? = null,
     val growthRecords: List<GrowthRecordEntity>? = null,
@@ -67,7 +71,11 @@ data class ChildBackupPackage(
     val temperatures: List<TemperatureRecordEntity>? = null,
     val sleepRecords: List<SleepEntity>? = null,
     val mealRecords: List<MealEntity>? = null,
-    val activityRecords: List<ActivityEntity>? = null
+    val activityRecords: List<ActivityEntity>? = null,
+    val vaccineRecords: List<VaccineRecordEntity>? = null,
+    val babyFeedings: List<BabyFeedingEntity>? = null,
+    val milkExtractions: List<MilkExtractionEntity>? = null,
+    val diaperCareRecords: List<DiaperCareEntity>? = null
 )
 
 /**
@@ -75,7 +83,7 @@ data class ChildBackupPackage(
  */
 @Keep
 data class FamilyBackupPackage(
-    val version: Int = 2,
+    val version: Int = 3,
     val backupDate: String? = null,
     val profiles: List<ChildProfileEntity>? = null,
     val growthRecords: List<GrowthRecordEntity>? = null,
@@ -85,7 +93,11 @@ data class FamilyBackupPackage(
     val temperatures: List<TemperatureRecordEntity>? = null,
     val sleepRecords: List<SleepEntity>? = null,
     val mealRecords: List<MealEntity>? = null,
-    val activityRecords: List<ActivityEntity>? = null
+    val activityRecords: List<ActivityEntity>? = null,
+    val vaccineRecords: List<VaccineRecordEntity>? = null,
+    val babyFeedings: List<BabyFeedingEntity>? = null,
+    val milkExtractions: List<MilkExtractionEntity>? = null,
+    val diaperCareRecords: List<DiaperCareEntity>? = null
 )
 
 /**
@@ -160,7 +172,8 @@ class GoogleDriveBackupRepository(context: Context) {
                 clinicName = (raw.clinicName as String?) ?: "",
                 insuranceNumber = (raw.insuranceNumber as String?) ?: "",
                 notes = raw.notes,
-                avatarUrl = raw.avatarUrl
+                avatarUrl = raw.avatarUrl,
+                isBabyTrackingEnabled = raw.isBabyTrackingEnabled
             )
         }
 
@@ -298,6 +311,93 @@ class GoogleDriveBackupRepository(context: Context) {
                 durationMinutes = raw.durationMinutes,
                 reminderEnabled = raw.reminderEnabled,
                 reminderTime = raw.reminderTime,
+                notes = raw.notes
+            )
+        }
+
+        @Suppress("USELESS_ELVIS", "UNNECESSARY_SAFE_CALL")
+        internal fun sanitizeVaccine(raw: VaccineRecordEntity): VaccineRecordEntity? {
+            val safeId = (raw.id as String?)?.trim()
+            val safeChildId = (raw.childId as String?)?.trim()
+            if (safeId.isNullOrBlank() || safeChildId.isNullOrBlank()) return null
+            return VaccineRecordEntity(
+                id = safeId,
+                childId = safeChildId,
+                catalogKey = raw.catalogKey?.trim()?.takeIf { it.isNotBlank() },
+                name = (raw.name as String?) ?: "",
+                doseLabel = (raw.doseLabel as String?) ?: "",
+                recommendedAgeMonths = raw.recommendedAgeMonths,
+                stageLabel = (raw.stageLabel as String?) ?: "",
+                protectsAgainst = (raw.protectsAgainst as String?) ?: "",
+                status = (raw.status as String?)?.ifBlank { "pendiente" } ?: "pendiente",
+                appliedDate = raw.appliedDate?.trim()?.takeIf { it.isNotBlank() },
+                lotNumber = (raw.lotNumber as String?) ?: "",
+                healthCenter = (raw.healthCenter as String?) ?: "",
+                isOptional = raw.isOptional,
+                notes = raw.notes
+            )
+        }
+
+        @Suppress("USELESS_ELVIS", "UNNECESSARY_SAFE_CALL")
+        internal fun sanitizeBabyFeeding(raw: BabyFeedingEntity): BabyFeedingEntity? {
+            val safeId = (raw.id as String?)?.trim()
+            val safeChildId = (raw.childId as String?)?.trim()
+            if (safeId.isNullOrBlank() || safeChildId.isNullOrBlank()) return null
+            return BabyFeedingEntity(
+                id = safeId,
+                childId = safeChildId,
+                date = (raw.date as String?) ?: "",
+                time = (raw.time as String?) ?: "",
+                feedingType = (raw.feedingType as String?)?.ifBlank { "lactancia" } ?: "lactancia",
+                breastSide = raw.breastSide,
+                leftDurationMinutes = raw.leftDurationMinutes,
+                rightDurationMinutes = raw.rightDurationMinutes,
+                totalDurationMinutes = raw.totalDurationMinutes,
+                amountMl = raw.amountMl,
+                formulaBrand = (raw.formulaBrand as String?) ?: "",
+                notes = raw.notes
+            )
+        }
+
+        @Suppress("USELESS_ELVIS", "UNNECESSARY_SAFE_CALL")
+        internal fun sanitizeMilkExtraction(raw: MilkExtractionEntity): MilkExtractionEntity? {
+            val safeId = (raw.id as String?)?.trim()
+            val safeChildId = (raw.childId as String?)?.trim()
+            if (safeId.isNullOrBlank() || safeChildId.isNullOrBlank()) return null
+            return MilkExtractionEntity(
+                id = safeId,
+                childId = safeChildId,
+                date = (raw.date as String?) ?: "",
+                time = (raw.time as String?) ?: "",
+                side = (raw.side as String?)?.ifBlank { "ambos" } ?: "ambos",
+                leftAmountMl = raw.leftAmountMl,
+                rightAmountMl = raw.rightAmountMl,
+                totalAmountMl = raw.totalAmountMl,
+                durationMinutes = raw.durationMinutes,
+                storageLocation = (raw.storageLocation as String?)?.ifBlank { "heladera" } ?: "heladera",
+                expirationDate = (raw.expirationDate as String?) ?: "",
+                status = (raw.status as String?)?.ifBlank { "almacenada" } ?: "almacenada",
+                notes = raw.notes
+            )
+        }
+
+        @Suppress("USELESS_ELVIS", "UNNECESSARY_SAFE_CALL")
+        internal fun sanitizeDiaperCare(raw: DiaperCareEntity): DiaperCareEntity? {
+            val safeId = (raw.id as String?)?.trim()
+            val safeChildId = (raw.childId as String?)?.trim()
+            if (safeId.isNullOrBlank() || safeChildId.isNullOrBlank()) return null
+            return DiaperCareEntity(
+                id = safeId,
+                childId = safeChildId,
+                date = (raw.date as String?) ?: "",
+                time = (raw.time as String?) ?: "",
+                recordCategory = (raw.recordCategory as String?)?.ifBlank { "panal" } ?: "panal",
+                diaperType = (raw.diaperType as String?) ?: "",
+                stoolColor = (raw.stoolColor as String?) ?: "",
+                stoolConsistency = (raw.stoolConsistency as String?) ?: "",
+                rashPresent = raw.rashPresent,
+                careSubtype = (raw.careSubtype as String?) ?: "",
+                durationMinutes = raw.durationMinutes,
                 notes = raw.notes
             )
         }
@@ -460,9 +560,13 @@ class GoogleDriveBackupRepository(context: Context) {
                 val sleeps = roomDatabase.sleepDao().getAllRecordsOnce()
                 val meals = roomDatabase.mealDao().getAllRecordsOnce()
                 val activities = roomDatabase.activityDao().getAllRecordsOnce()
+                val vaccines = roomDatabase.vaccineRecordDao().getAllRecordsOnce()
+                val feedings = roomDatabase.babyFeedingDao().getAllRecordsOnce()
+                val extractions = roomDatabase.milkExtractionDao().getAllRecordsOnce()
+                val diaperCare = roomDatabase.diaperCareDao().getAllRecordsOnce()
 
                 FamilyBackupPackage(
-                    version = 2,
+                    version = 3,
                     backupDate = LocalDateTime.now().format(BACKUP_DATE_FORMATTER),
                     profiles = profiles,
                     growthRecords = growth,
@@ -472,7 +576,11 @@ class GoogleDriveBackupRepository(context: Context) {
                     temperatures = temps,
                     sleepRecords = sleeps,
                     mealRecords = meals,
-                    activityRecords = activities
+                    activityRecords = activities,
+                    vaccineRecords = vaccines,
+                    babyFeedings = feedings,
+                    milkExtractions = extractions,
+                    diaperCareRecords = diaperCare
                 )
             }
 
@@ -497,7 +605,11 @@ class GoogleDriveBackupRepository(context: Context) {
                 (backupPackage.temperatures?.size ?: 0) +
                 (backupPackage.sleepRecords?.size ?: 0) +
                 (backupPackage.mealRecords?.size ?: 0) +
-                (backupPackage.activityRecords?.size ?: 0)
+                (backupPackage.activityRecords?.size ?: 0) +
+                (backupPackage.vaccineRecords?.size ?: 0) +
+                (backupPackage.babyFeedings?.size ?: 0) +
+                (backupPackage.milkExtractions?.size ?: 0) +
+                (backupPackage.diaperCareRecords?.size ?: 0)
 
             val jsonString = serializeFamilyPackage(backupPackage)
 
@@ -524,7 +636,7 @@ class GoogleDriveBackupRepository(context: Context) {
             val metadataProps = mapOf(
                 "enc" to "aes256gcm",
                 "keyMode" to if (!effectivePassphrase.isNullOrBlank()) "custom" else "account",
-                "schemaVersion" to "3",
+                "schemaVersion" to "4",
                 "profileCount" to profileCount.toString(),
                 "recordCount" to totalRecords.toString()
             )
@@ -610,9 +722,13 @@ class GoogleDriveBackupRepository(context: Context) {
                 val sleeps = roomDatabase.sleepDao().getSleepRecordsOnce(freshChild.id)
                 val meals = roomDatabase.mealDao().getMealRecordsOnce(freshChild.id)
                 val activities = roomDatabase.activityDao().getActivityRecordsOnce(freshChild.id)
+                val vaccines = roomDatabase.vaccineRecordDao().getVaccineRecordsOnce(freshChild.id)
+                val feedings = roomDatabase.babyFeedingDao().getFeedingsOnce(freshChild.id)
+                val extractions = roomDatabase.milkExtractionDao().getExtractionsOnce(freshChild.id)
+                val diaperCare = roomDatabase.diaperCareDao().getDiaperCareRecordsOnce(freshChild.id)
 
                 ChildBackupPackage(
-                    version = 2,
+                    version = 3,
                     backupDate = LocalDateTime.now().format(BACKUP_DATE_FORMATTER),
                     profile = freshChild,
                     growthRecords = growth,
@@ -622,7 +738,11 @@ class GoogleDriveBackupRepository(context: Context) {
                     temperatures = temps,
                     sleepRecords = sleeps,
                     mealRecords = meals,
-                    activityRecords = activities
+                    activityRecords = activities,
+                    vaccineRecords = vaccines,
+                    babyFeedings = feedings,
+                    milkExtractions = extractions,
+                    diaperCareRecords = diaperCare
                 )
             }
 
@@ -633,7 +753,11 @@ class GoogleDriveBackupRepository(context: Context) {
                 (backupPackage.temperatures?.size ?: 0) +
                 (backupPackage.sleepRecords?.size ?: 0) +
                 (backupPackage.mealRecords?.size ?: 0) +
-                (backupPackage.activityRecords?.size ?: 0)
+                (backupPackage.activityRecords?.size ?: 0) +
+                (backupPackage.vaccineRecords?.size ?: 0) +
+                (backupPackage.babyFeedings?.size ?: 0) +
+                (backupPackage.milkExtractions?.size ?: 0) +
+                (backupPackage.diaperCareRecords?.size ?: 0)
 
             val jsonString = SHARED_GSON.toJson(backupPackage)
             val effectivePassphrase = customPassphraseOverride ?: cryptoManager.getStoredCustomPassphrase()
@@ -655,7 +779,7 @@ class GoogleDriveBackupRepository(context: Context) {
             val metadataProps = mapOf(
                 "enc" to "aes256gcm",
                 "keyMode" to if (!effectivePassphrase.isNullOrBlank()) "custom" else "account",
-                "schemaVersion" to "3",
+                "schemaVersion" to "4",
                 "profileCount" to "1",
                 "recordCount" to totalRecords.toString()
             )
@@ -821,7 +945,11 @@ class GoogleDriveBackupRepository(context: Context) {
                 temps = pkg.temperatures ?: emptyList(),
                 sleeps = pkg.sleepRecords ?: emptyList(),
                 meals = pkg.mealRecords ?: emptyList(),
-                activities = pkg.activityRecords ?: emptyList()
+                activities = pkg.activityRecords ?: emptyList(),
+                vaccines = pkg.vaccineRecords ?: emptyList(),
+                babyFeedings = pkg.babyFeedings ?: emptyList(),
+                milkExtractions = pkg.milkExtractions ?: emptyList(),
+                diaperCare = pkg.diaperCareRecords ?: emptyList()
             )
 
             android.util.Log.d("DriveBackup", "Ficha individual restaurada con éxito.")
@@ -870,7 +998,11 @@ class GoogleDriveBackupRepository(context: Context) {
                 temps = familyPkg.temperatures ?: emptyList(),
                 sleeps = familyPkg.sleepRecords ?: emptyList(),
                 meals = familyPkg.mealRecords ?: emptyList(),
-                activities = familyPkg.activityRecords ?: emptyList()
+                activities = familyPkg.activityRecords ?: emptyList(),
+                vaccines = familyPkg.vaccineRecords ?: emptyList(),
+                babyFeedings = familyPkg.babyFeedings ?: emptyList(),
+                milkExtractions = familyPkg.milkExtractions ?: emptyList(),
+                diaperCare = familyPkg.diaperCareRecords ?: emptyList()
             )
 
             android.util.Log.d("DriveBackup", "Base familiar restaurada: ${sanitizedProfiles.size} perfiles")
@@ -893,7 +1025,11 @@ class GoogleDriveBackupRepository(context: Context) {
                 temps = singlePkg.temperatures ?: emptyList(),
                 sleeps = singlePkg.sleepRecords ?: emptyList(),
                 meals = singlePkg.mealRecords ?: emptyList(),
-                activities = singlePkg.activityRecords ?: emptyList()
+                activities = singlePkg.activityRecords ?: emptyList(),
+                vaccines = singlePkg.vaccineRecords ?: emptyList(),
+                babyFeedings = singlePkg.babyFeedings ?: emptyList(),
+                milkExtractions = singlePkg.milkExtractions ?: emptyList(),
+                diaperCare = singlePkg.diaperCareRecords ?: emptyList()
             )
             return Result.success(listOf(child))
         }
@@ -915,7 +1051,11 @@ class GoogleDriveBackupRepository(context: Context) {
         temps: List<TemperatureRecordEntity>,
         sleeps: List<SleepEntity>,
         meals: List<MealEntity>,
-        activities: List<ActivityEntity>
+        activities: List<ActivityEntity>,
+        vaccines: List<VaccineRecordEntity> = emptyList(),
+        babyFeedings: List<BabyFeedingEntity> = emptyList(),
+        milkExtractions: List<MilkExtractionEntity> = emptyList(),
+        diaperCare: List<DiaperCareEntity> = emptyList()
     ) {
         val profileMap = profiles.associateBy { it.id }
         val validProfileIds = profileMap.keys
@@ -929,6 +1069,10 @@ class GoogleDriveBackupRepository(context: Context) {
         val validSleeps = sleeps.mapNotNull { sanitizeSleep(it) }.filter { it.childId in validProfileIds }
         val validMeals = meals.mapNotNull { sanitizeMeal(it) }.filter { it.childId in validProfileIds }
         val validActivities = activities.mapNotNull { sanitizeActivity(it) }.filter { it.childId in validProfileIds }
+        val validVaccines = vaccines.mapNotNull { sanitizeVaccine(it) }.filter { it.childId in validProfileIds }
+        val validBabyFeedings = babyFeedings.mapNotNull { sanitizeBabyFeeding(it) }.filter { it.childId in validProfileIds }
+        val validMilkExtractions = milkExtractions.mapNotNull { sanitizeMilkExtraction(it) }.filter { it.childId in validProfileIds }
+        val validDiaperCare = diaperCare.mapNotNull { sanitizeDiaperCare(it) }.filter { it.childId in validProfileIds }
 
         roomDatabase.withTransaction {
             roomDatabase.childProfileDao().upsertAll(profiles)
@@ -940,6 +1084,10 @@ class GoogleDriveBackupRepository(context: Context) {
             if (validSleeps.isNotEmpty()) roomDatabase.sleepDao().insertAll(validSleeps)
             if (validMeals.isNotEmpty()) roomDatabase.mealDao().insertAll(validMeals)
             if (validActivities.isNotEmpty()) roomDatabase.activityDao().insertAll(validActivities)
+            if (validVaccines.isNotEmpty()) roomDatabase.vaccineRecordDao().insertAll(validVaccines)
+            if (validBabyFeedings.isNotEmpty()) roomDatabase.babyFeedingDao().insertAll(validBabyFeedings)
+            if (validMilkExtractions.isNotEmpty()) roomDatabase.milkExtractionDao().insertAll(validMilkExtractions)
+            if (validDiaperCare.isNotEmpty()) roomDatabase.diaperCareDao().insertAll(validDiaperCare)
         }
     }
 

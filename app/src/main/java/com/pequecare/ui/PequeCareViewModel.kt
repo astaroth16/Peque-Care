@@ -10,21 +10,27 @@ import com.google.android.gms.auth.api.signin.GoogleSignInAccount
 import com.pequecare.BuildConfig
 import com.pequecare.data.local.db.PequeCareDatabase
 import com.pequecare.data.local.entity.ActivityEntity
+import com.pequecare.data.local.entity.BabyFeedingEntity
 import com.pequecare.data.local.entity.ChildProfileEntity
+import com.pequecare.data.local.entity.DiaperCareEntity
 import com.pequecare.data.local.entity.GrowthRecordEntity
 import com.pequecare.data.local.entity.MealEntity
 import com.pequecare.data.local.entity.MedicalAppointmentEntity
 import com.pequecare.data.local.entity.MedicationTreatmentEntity
+import com.pequecare.data.local.entity.MilkExtractionEntity
 import com.pequecare.data.local.entity.SleepEntity
 import com.pequecare.data.local.entity.TemperatureRecordEntity
+import com.pequecare.data.local.entity.VaccineRecordEntity
 import com.pequecare.data.remote.google.BackupCryptoManager
 import com.pequecare.data.remote.google.DriveBackupItem
 import com.pequecare.data.remote.google.GoogleDriveBackupRepository
 import com.pequecare.util.AppReleaseInfo
 import com.pequecare.util.AppUpdateManager
 import com.pequecare.util.AppUpdateState
+import com.pequecare.util.BabyCareGuidelines
 import com.pequecare.util.BackupWorker
 import com.pequecare.util.NotificationHelper
+import com.pequecare.util.OfficialVaccineDose
 import com.pequecare.util.WhoGrowthStandards
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +73,10 @@ class PequeCareViewModel(application: Application) : AndroidViewModel(applicatio
     private val sleepDao = db.sleepDao()
     private val mealDao = db.mealDao()
     private val activityDao = db.activityDao()
+    private val vaccineDao = db.vaccineRecordDao()
+    private val babyFeedingDao = db.babyFeedingDao()
+    private val milkExtractionDao = db.milkExtractionDao()
+    private val diaperCareDao = db.diaperCareDao()
 
     private val driveBackupRepository = GoogleDriveBackupRepository(application)
     private val cryptoManager = BackupCryptoManager(application)
@@ -124,6 +134,26 @@ class PequeCareViewModel(application: Application) : AndroidViewModel(applicatio
 
     val activityRecords: StateFlow<List<ActivityEntity>> = childProfile.flatMapLatest { profile ->
         if (profile != null) activityDao.getActivityRecords(profile.id).distinctUntilChanged()
+        else flowOf(emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val vaccineRecords: StateFlow<List<VaccineRecordEntity>> = childProfile.flatMapLatest { profile ->
+        if (profile != null) vaccineDao.getVaccineRecords(profile.id).distinctUntilChanged()
+        else flowOf(emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val babyFeedings: StateFlow<List<BabyFeedingEntity>> = childProfile.flatMapLatest { profile ->
+        if (profile != null) babyFeedingDao.getFeedings(profile.id).distinctUntilChanged()
+        else flowOf(emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val milkExtractions: StateFlow<List<MilkExtractionEntity>> = childProfile.flatMapLatest { profile ->
+        if (profile != null) milkExtractionDao.getExtractions(profile.id).distinctUntilChanged()
+        else flowOf(emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val diaperCareRecords: StateFlow<List<DiaperCareEntity>> = childProfile.flatMapLatest { profile ->
+        if (profile != null) diaperCareDao.getDiaperCareRecords(profile.id).distinctUntilChanged()
         else flowOf(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -543,6 +573,10 @@ class PequeCareViewModel(application: Application) : AndroidViewModel(applicatio
                 sleepDao.deleteByChildId(profile.id)
                 mealDao.deleteByChildId(profile.id)
                 activityDao.deleteByChildId(profile.id)
+                vaccineDao.deleteByChildId(profile.id)
+                babyFeedingDao.deleteByChildId(profile.id)
+                milkExtractionDao.deleteByChildId(profile.id)
+                diaperCareDao.deleteByChildId(profile.id)
                 childProfileDao.delete(profile)
                 childProfileDao.getAllChildProfilesOnce().filter { it.id != profile.id }
             }
@@ -569,11 +603,17 @@ class PequeCareViewModel(application: Application) : AndroidViewModel(applicatio
         pediatricianName: String = "",
         pediatricianPhone: String = "",
         clinicName: String = "",
-        notes: String? = null
+        notes: String? = null,
+        isBabyTrackingEnabled: Boolean? = null
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             val existing = if (childId != null) childProfileDao.getChildProfileByIdOnce(childId) else null
             val id = childId ?: UUID.randomUUID().toString()
+            val resolvedBabyTracking = when {
+                isBabyTrackingEnabled != null -> isBabyTrackingEnabled
+                existing != null -> existing.isBabyTrackingEnabled
+                else -> BabyCareGuidelines.isEligibleForAutoBabyTracking(birthDate.trim())
+            }
             val profile = ChildProfileEntity(
                 id = id,
                 name = name.trim(),
@@ -587,10 +627,18 @@ class PequeCareViewModel(application: Application) : AndroidViewModel(applicatio
                 clinicName = clinicName.trim(),
                 insuranceNumber = existing?.insuranceNumber ?: "",
                 notes = notes?.trim() ?: existing?.notes,
-                avatarUrl = existing?.avatarUrl
+                avatarUrl = existing?.avatarUrl,
+                isBabyTrackingEnabled = resolvedBabyTracking
             )
             childProfileDao.insertOrUpdate(profile)
             selectChild(id)
+        }
+    }
+
+    fun setBabyTrackingForActiveChild(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val current = childProfile.value ?: return@launch
+            childProfileDao.insertOrUpdate(current.copy(isBabyTrackingEnabled = enabled))
         }
     }
 
@@ -1207,6 +1255,300 @@ class PequeCareViewModel(application: Application) : AndroidViewModel(applicatio
     fun deleteActivity(record: ActivityEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             activityDao.delete(record)
+        }
+    }
+
+    // --- VACUNAS (CALENDARIO NACIONAL ARGENTINA + ADICIONALES) ---
+    fun saveOfficialVaccineDose(
+        dose: OfficialVaccineDose,
+        status: String,
+        appliedDate: String?,
+        lotNumber: String,
+        healthCenter: String,
+        notes: String?
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val profile = childProfile.value ?: return@launch
+            val existing = vaccineDao.getByCatalogKey(profile.id, dose.catalogKey)
+            val record = VaccineRecordEntity(
+                id = existing?.id ?: UUID.randomUUID().toString(),
+                childId = profile.id,
+                catalogKey = dose.catalogKey,
+                name = dose.name,
+                doseLabel = dose.doseLabel,
+                recommendedAgeMonths = dose.recommendedAgeMonths,
+                stageLabel = dose.stageLabel,
+                protectsAgainst = dose.protectsAgainst,
+                status = status,
+                appliedDate = if (status == "aplicada") appliedDate?.ifBlank { LocalDate.now().toString() } else null,
+                lotNumber = lotNumber.trim(),
+                healthCenter = healthCenter.trim(),
+                isOptional = dose.isOptionalRegional,
+                notes = notes?.trim()?.takeIf { it.isNotBlank() }
+            )
+            vaccineDao.upsert(record)
+        }
+    }
+
+    fun saveCustomVaccine(
+        existingRecord: VaccineRecordEntity? = null,
+        name: String,
+        doseLabel: String,
+        appliedDate: String?,
+        status: String,
+        lotNumber: String,
+        healthCenter: String,
+        protectsAgainst: String,
+        notes: String?
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val profile = childProfile.value ?: return@launch
+            val ageMonths = WhoGrowthStandards.calculateAgeMonths(
+                profile.birthDate,
+                appliedDate?.ifBlank { LocalDate.now().toString() } ?: LocalDate.now().toString()
+            )
+            val record = VaccineRecordEntity(
+                id = existingRecord?.id ?: UUID.randomUUID().toString(),
+                childId = profile.id,
+                catalogKey = existingRecord?.catalogKey,
+                name = name.trim(),
+                doseLabel = doseLabel.trim().ifBlank { "Dosis única" },
+                recommendedAgeMonths = existingRecord?.recommendedAgeMonths ?: ageMonths,
+                stageLabel = existingRecord?.stageLabel?.ifBlank { "Adicional / Extra" } ?: "Adicional / Extra",
+                protectsAgainst = protectsAgainst.trim(),
+                status = status,
+                appliedDate = if (status == "aplicada") appliedDate?.ifBlank { LocalDate.now().toString() } else null,
+                lotNumber = lotNumber.trim(),
+                healthCenter = healthCenter.trim(),
+                isOptional = existingRecord?.isOptional ?: true,
+                notes = notes?.trim()?.takeIf { it.isNotBlank() }
+            )
+            vaccineDao.upsert(record)
+        }
+    }
+
+    fun deleteVaccineRecord(record: VaccineRecordEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            vaccineDao.delete(record)
+        }
+    }
+
+    // --- SEGUIMIENTO DE BEBÉ (0-2 AÑOS): LACTANCIA, FÓRMULA Y LECHES ---
+    fun addBabyFeeding(
+        feedingType: String,
+        date: String = LocalDate.now().toString(),
+        time: String = LocalTime.now().format(TIME_FORMATTER),
+        breastSide: String? = null,
+        leftDurationMinutes: Int = 0,
+        rightDurationMinutes: Int = 0,
+        totalDurationMinutes: Int = 0,
+        amountMl: Int? = null,
+        formulaBrand: String = "",
+        notes: String? = null
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val profile = childProfile.value ?: return@launch
+            val computedTotal = if (totalDurationMinutes > 0) totalDurationMinutes else (leftDurationMinutes + rightDurationMinutes)
+            val record = BabyFeedingEntity(
+                id = UUID.randomUUID().toString(),
+                childId = profile.id,
+                date = date,
+                time = time,
+                feedingType = feedingType,
+                breastSide = breastSide,
+                leftDurationMinutes = leftDurationMinutes,
+                rightDurationMinutes = rightDurationMinutes,
+                totalDurationMinutes = computedTotal,
+                amountMl = amountMl,
+                formulaBrand = formulaBrand.trim(),
+                notes = notes?.trim()?.takeIf { it.isNotBlank() }
+            )
+            babyFeedingDao.insert(record)
+        }
+    }
+
+    fun updateBabyFeeding(
+        record: BabyFeedingEntity,
+        feedingType: String,
+        date: String,
+        time: String,
+        breastSide: String?,
+        leftDurationMinutes: Int,
+        rightDurationMinutes: Int,
+        totalDurationMinutes: Int,
+        amountMl: Int?,
+        formulaBrand: String,
+        notes: String?
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val computedTotal = if (totalDurationMinutes > 0) totalDurationMinutes else (leftDurationMinutes + rightDurationMinutes)
+            val updated = record.copy(
+                date = date,
+                time = time,
+                feedingType = feedingType,
+                breastSide = breastSide,
+                leftDurationMinutes = leftDurationMinutes,
+                rightDurationMinutes = rightDurationMinutes,
+                totalDurationMinutes = computedTotal,
+                amountMl = amountMl,
+                formulaBrand = formulaBrand.trim(),
+                notes = notes?.trim()?.takeIf { it.isNotBlank() }
+            )
+            babyFeedingDao.update(updated)
+        }
+    }
+
+    fun deleteBabyFeeding(record: BabyFeedingEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            babyFeedingDao.delete(record)
+        }
+    }
+
+    // --- EXTRACCIÓN Y BANCO DE LECHE MATERNA ---
+    fun addMilkExtraction(
+        date: String = LocalDate.now().toString(),
+        time: String = LocalTime.now().format(TIME_FORMATTER),
+        side: String,
+        leftAmountMl: Int,
+        rightAmountMl: Int,
+        durationMinutes: Int,
+        storageLocation: String,
+        status: String = if (storageLocation == "consumida") "consumida" else "almacenada",
+        notes: String? = null
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val profile = childProfile.value ?: return@launch
+            val totalMl = leftAmountMl + rightAmountMl
+            val expiration = BabyCareGuidelines.calculateMilkExpiration(date, time, storageLocation)
+            val record = MilkExtractionEntity(
+                id = UUID.randomUUID().toString(),
+                childId = profile.id,
+                date = date,
+                time = time,
+                side = side,
+                leftAmountMl = leftAmountMl,
+                rightAmountMl = rightAmountMl,
+                totalAmountMl = totalMl,
+                durationMinutes = durationMinutes,
+                storageLocation = storageLocation,
+                expirationDate = expiration,
+                status = status,
+                notes = notes?.trim()?.takeIf { it.isNotBlank() }
+            )
+            milkExtractionDao.insert(record)
+        }
+    }
+
+    fun updateMilkExtraction(
+        record: MilkExtractionEntity,
+        date: String,
+        time: String,
+        side: String,
+        leftAmountMl: Int,
+        rightAmountMl: Int,
+        durationMinutes: Int,
+        storageLocation: String,
+        status: String,
+        notes: String?
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val totalMl = leftAmountMl + rightAmountMl
+            val expiration = BabyCareGuidelines.calculateMilkExpiration(date, time, storageLocation)
+            val updated = record.copy(
+                date = date,
+                time = time,
+                side = side,
+                leftAmountMl = leftAmountMl,
+                rightAmountMl = rightAmountMl,
+                totalAmountMl = totalMl,
+                durationMinutes = durationMinutes,
+                storageLocation = storageLocation,
+                expirationDate = expiration,
+                status = status,
+                notes = notes?.trim()?.takeIf { it.isNotBlank() }
+            )
+            milkExtractionDao.update(updated)
+        }
+    }
+
+    fun markMilkExtractionStatus(record: MilkExtractionEntity, newStatus: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            milkExtractionDao.update(record.copy(status = newStatus))
+        }
+    }
+
+    fun deleteMilkExtraction(record: MilkExtractionEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            milkExtractionDao.delete(record)
+        }
+    }
+
+    // --- PAÑALES Y CUIDADOS DEL RECIÉN NACIDO / BEBÉ ---
+    fun addDiaperCare(
+        recordCategory: String,
+        date: String = LocalDate.now().toString(),
+        time: String = LocalTime.now().format(TIME_FORMATTER),
+        diaperType: String = "",
+        stoolColor: String = "",
+        stoolConsistency: String = "",
+        rashPresent: Boolean = false,
+        careSubtype: String = "",
+        durationMinutes: Int = 0,
+        notes: String? = null
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val profile = childProfile.value ?: return@launch
+            val record = DiaperCareEntity(
+                id = UUID.randomUUID().toString(),
+                childId = profile.id,
+                date = date,
+                time = time,
+                recordCategory = recordCategory,
+                diaperType = diaperType,
+                stoolColor = stoolColor,
+                stoolConsistency = stoolConsistency,
+                rashPresent = rashPresent,
+                careSubtype = careSubtype,
+                durationMinutes = durationMinutes,
+                notes = notes?.trim()?.takeIf { it.isNotBlank() }
+            )
+            diaperCareDao.insert(record)
+        }
+    }
+
+    fun updateDiaperCare(
+        record: DiaperCareEntity,
+        recordCategory: String,
+        date: String,
+        time: String,
+        diaperType: String,
+        stoolColor: String,
+        stoolConsistency: String,
+        rashPresent: Boolean,
+        careSubtype: String,
+        durationMinutes: Int,
+        notes: String?
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = record.copy(
+                date = date,
+                time = time,
+                recordCategory = recordCategory,
+                diaperType = diaperType,
+                stoolColor = stoolColor,
+                stoolConsistency = stoolConsistency,
+                rashPresent = rashPresent,
+                careSubtype = careSubtype,
+                durationMinutes = durationMinutes,
+                notes = notes?.trim()?.takeIf { it.isNotBlank() }
+            )
+            diaperCareDao.update(updated)
+        }
+    }
+
+    fun deleteDiaperCare(record: DiaperCareEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            diaperCareDao.delete(record)
         }
     }
 

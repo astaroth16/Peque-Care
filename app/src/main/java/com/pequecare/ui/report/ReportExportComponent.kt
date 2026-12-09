@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.Vaccines
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -69,6 +70,7 @@ import com.pequecare.data.local.entity.GrowthRecordEntity
 import com.pequecare.data.local.entity.MedicalAppointmentEntity
 import com.pequecare.data.local.entity.MedicationTreatmentEntity
 import com.pequecare.data.local.entity.TemperatureRecordEntity
+import com.pequecare.data.local.entity.VaccineRecordEntity
 import com.pequecare.ui.dashboard.formatChildAge
 import com.pequecare.ui.theme.EmeraldSuccess
 import com.pequecare.ui.theme.IndigoPrimary
@@ -86,6 +88,7 @@ fun ReportExportComponent(
     allAppointments: List<MedicalAppointmentEntity>,
     allTemperatures: List<TemperatureRecordEntity>,
     allTreatments: List<MedicationTreatmentEntity>,
+    allVaccines: List<VaccineRecordEntity> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -133,7 +136,7 @@ fun ReportExportComponent(
     val reportContent by remember(
         profile, startDateStr, endDateStr,
         filteredGrowth, filteredAppointments,
-        filteredTemperatures, allTreatments
+        filteredTemperatures, allTreatments, allVaccines
     ) {
         derivedStateOf {
             ReportExporter.buildReportText(
@@ -143,7 +146,8 @@ fun ReportExportComponent(
                 growthRecords = filteredGrowth,
                 appointments = filteredAppointments,
                 temperatures = filteredTemperatures,
-                treatments = allTreatments
+                treatments = allTreatments,
+                vaccines = allVaccines
             )
         }
     }
@@ -418,6 +422,15 @@ fun ReportExportComponent(
                     )
                 }
 
+                val appliedVaccinesCount = allVaccines.count { it.status == "aplicada" }
+                ClinicalSectionSummaryTile(
+                    icon = Icons.Rounded.Vaccines,
+                    label = "Vacunas aplicadas (Carnet AR)",
+                    count = "$appliedVaccinesCount",
+                    tint = EmeraldSuccess,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 TextButton(
@@ -504,7 +517,8 @@ fun ReportExportComponent(
                         growthRecords = filteredGrowth,
                         appointments = filteredAppointments,
                         temperatures = filteredTemperatures,
-                        treatments = allTreatments
+                        treatments = allTreatments,
+                        vaccines = allVaccines
                     )
                 }
 

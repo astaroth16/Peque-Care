@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ChildCare
+import androidx.compose.material.icons.rounded.ChildFriendly
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Home
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material.icons.rounded.Vaccines
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -66,6 +68,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,17 +91,24 @@ import com.google.android.gms.common.api.Scope
 import com.google.api.services.drive.DriveScopes
 import com.pequecare.MainActivity
 import com.pequecare.data.local.entity.ActivityEntity
+import com.pequecare.data.local.entity.BabyFeedingEntity
 import com.pequecare.data.local.entity.ChildProfileEntity
+import com.pequecare.data.local.entity.DiaperCareEntity
 import com.pequecare.data.local.entity.GrowthRecordEntity
 import com.pequecare.data.local.entity.MealEntity
 import com.pequecare.data.local.entity.MedicalAppointmentEntity
 import com.pequecare.data.local.entity.MedicationTreatmentEntity
+import com.pequecare.data.local.entity.MilkExtractionEntity
 import com.pequecare.data.local.entity.SleepEntity
 import com.pequecare.data.local.entity.TemperatureRecordEntity
 import com.pequecare.data.remote.google.DriveBackupItem
 import com.pequecare.service.SleepTrackerService
 import com.pequecare.ui.PequeCareViewModel
 import com.pequecare.ui.auth.WelcomeAuthScreen
+import com.pequecare.ui.baby.AddBabyFeedingDialog
+import com.pequecare.ui.baby.AddDiaperCareDialog
+import com.pequecare.ui.baby.AddMilkExtractionDialog
+import com.pequecare.ui.baby.BabyCareScreen
 import com.pequecare.ui.dashboard.DashboardScreen
 import com.pequecare.ui.dialogs.AddActivityDialog
 import com.pequecare.ui.dialogs.AddAppointmentDialog
@@ -110,6 +120,7 @@ import com.pequecare.ui.dialogs.AddTemperatureDialog
 import com.pequecare.ui.dialogs.RegisterChildDialog
 import com.pequecare.ui.growth.GrowthScreen
 import com.pequecare.ui.health.HealthScreen
+import com.pequecare.ui.health.VaccinesScreen
 import com.pequecare.ui.report.ReportExportComponent
 import com.pequecare.ui.routine.RoutineScreen
 import com.pequecare.ui.settings.SettingsScreen
@@ -154,8 +165,13 @@ fun PequeCareApp(
     val sleepRecords by viewModel.sleepRecords.collectAsState()
     val mealRecords by viewModel.mealRecords.collectAsState()
     val activityRecords by viewModel.activityRecords.collectAsState()
+    val vaccineRecords by viewModel.vaccineRecords.collectAsState()
+    val babyFeedings by viewModel.babyFeedings.collectAsState()
+    val milkExtractions by viewModel.milkExtractions.collectAsState()
+    val diaperCareRecords by viewModel.diaperCareRecords.collectAsState()
     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
     val activeSleepState by SleepTrackerService.sleepState.collectAsState()
+    val isBabyModeActive = profile?.isBabyTrackingEnabled == true
 
     val authMode by viewModel.authMode.collectAsState()
     val googleUserEmail by viewModel.googleUserEmail.collectAsState()
@@ -215,6 +231,10 @@ fun PequeCareApp(
     }
 
     var selectedTab by remember { mutableStateOf(NavigationTab.RESUMEN) }
+    var healthSubTab by remember { mutableIntStateOf(0) } // 0 = Clínico, 1 = Vacunas (AR)
+    var routineSubTab by remember(profile?.id, isBabyModeActive) {
+        mutableIntStateOf(if (isBabyModeActive) 0 else 1) // 0 = Bebé (0-2a), 1 = Rutina
+    }
     var activeDialog by remember { mutableStateOf<String?>(null) }
     var editingChildProfile by remember { mutableStateOf<ChildProfileEntity?>(null) }
     var showBackupSelectionDialog by remember { mutableStateOf(false) }
@@ -226,6 +246,11 @@ fun PequeCareApp(
     var editingSleep by remember { mutableStateOf<SleepEntity?>(null) }
     var editingMeal by remember { mutableStateOf<MealEntity?>(null) }
     var editingActivity by remember { mutableStateOf<ActivityEntity?>(null) }
+    var editingBabyFeeding by remember { mutableStateOf<BabyFeedingEntity?>(null) }
+    var defaultBabyFeedingType by remember { mutableStateOf("lactancia") }
+    var editingMilkExtraction by remember { mutableStateOf<MilkExtractionEntity?>(null) }
+    var editingDiaperCare by remember { mutableStateOf<DiaperCareEntity?>(null) }
+    var defaultDiaperCategory by remember { mutableStateOf("panal") }
     var showSettingsSheet by remember { mutableStateOf(false) }
 
     fun checkProfileAndOpen(dialogType: String) {
@@ -344,13 +369,15 @@ fun PequeCareApp(
                         ) {
                             NavigationTab.entries.forEach { tab ->
                                 val isSelected = selectedTab == tab
+                                val displayTitle = if (tab == NavigationTab.RUTINA && isBabyModeActive) "Bebé" else tab.title
+                                val displayIcon = if (tab == NavigationTab.RUTINA && isBabyModeActive) Icons.Rounded.ChildFriendly else tab.icon
                                 NavigationBarItem(
                                     selected = isSelected,
                                     onClick = { selectedTab = tab },
-                                    icon = { Icon(imageVector = tab.icon, contentDescription = tab.title) },
+                                    icon = { Icon(imageVector = displayIcon, contentDescription = displayTitle) },
                                     label = {
                                         Text(
-                                            text = tab.title,
+                                            text = displayTitle,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                             maxLines = 1,
@@ -523,7 +550,37 @@ fun PequeCareApp(
                                     allProfiles = allProfiles,
                                     latestGrowth = latestGrowth,
                                     activeMedications = activeMedications,
+                                    vaccineRecords = vaccineRecords,
+                                    babyFeedings = babyFeedings,
+                                    milkExtractions = milkExtractions,
+                                    diaperCareRecords = diaperCareRecords,
                                     onAddRecordClick = { type -> checkProfileAndOpen(type) },
+                                    onOpenVaccinesClick = {
+                                        healthSubTab = 1
+                                        selectedTab = NavigationTab.SALUD
+                                    },
+                                    onOpenBabyCareClick = {
+                                        routineSubTab = 0
+                                        selectedTab = NavigationTab.RUTINA
+                                    },
+                                    onQuickBabyAction = { action ->
+                                        when (action) {
+                                            "lactancia", "formula" -> {
+                                                editingBabyFeeding = null
+                                                defaultBabyFeedingType = action
+                                                checkProfileAndOpen("baby_feeding")
+                                            }
+                                            "extraction" -> {
+                                                editingMilkExtraction = null
+                                                checkProfileAndOpen("milk_extraction")
+                                            }
+                                            "diaper" -> {
+                                                editingDiaperCare = null
+                                                defaultDiaperCategory = "panal"
+                                                checkProfileAndOpen("diaper_care")
+                                            }
+                                        }
+                                    },
                                     onSelectChild = { childId -> viewModel.selectChild(childId) },
                                     onAddChildClick = {
                                         editingChildProfile = null
@@ -562,120 +619,293 @@ fun PequeCareApp(
                                         Toast.makeText(context, "Control eliminado", Toast.LENGTH_SHORT).show()
                                     }
                                 )
-                                NavigationTab.SALUD -> HealthScreen(
-                                    treatments = activeMedications,
-                                    appointments = appointments,
-                                    temperatures = temperatures,
-                                    onAddMedicationClick = {
-                                        editingMedication = null
-                                        checkProfileAndOpen("medication")
-                                    },
-                                    onEditMedicationClick = { med ->
-                                        editingMedication = med
-                                        activeDialog = "medication"
-                                    },
-                                    onDuplicateMedicationClick = { med ->
-                                        viewModel.duplicateMedication(med)
-                                        Toast.makeText(context, "Tratamiento duplicado", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onDeleteMedicationClick = { med ->
-                                        NotificationHelper.cancelReminder(context, med.id)
-                                        viewModel.deleteMedication(med)
-                                        Toast.makeText(context, "Tratamiento eliminado y recordatorios cancelados", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onAddAppointmentClick = {
-                                        editingAppointment = null
-                                        checkProfileAndOpen("appointment")
-                                    },
-                                    onEditAppointmentClick = { appt ->
-                                        editingAppointment = appt
-                                        activeDialog = "appointment"
-                                    },
-                                    onDuplicateAppointmentClick = { appt ->
-                                        viewModel.duplicateAppointment(appt)
-                                        Toast.makeText(context, "Turno duplicado", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onDeleteAppointmentClick = { appt ->
-                                        NotificationHelper.cancelReminder(context, appt.id)
-                                        viewModel.deleteAppointment(appt)
-                                        Toast.makeText(context, "Turno eliminado y alertas canceladas", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onAddTemperatureClick = {
-                                        editingTemperature = null
-                                        checkProfileAndOpen("temperature")
-                                    },
-                                    onEditTemperatureClick = { temp ->
-                                        editingTemperature = temp
-                                        activeDialog = "temperature"
-                                    },
-                                    onDuplicateTemperatureClick = { temp ->
-                                        viewModel.duplicateTemperature(temp)
-                                        Toast.makeText(context, "Temperatura duplicada", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onDeleteTemperatureClick = { temp ->
-                                        viewModel.deleteTemperature(temp)
-                                        Toast.makeText(context, "Temperatura eliminada", Toast.LENGTH_SHORT).show()
+                                NavigationTab.SALUD -> Column(modifier = Modifier.fillMaxSize()) {
+                                    PequeSubTabSwitcher(
+                                        selectedIndex = healthSubTab,
+                                        firstLabel = "Clínico",
+                                        firstIcon = Icons.Rounded.MedicalServices,
+                                        secondLabel = "Vacunas (AR)",
+                                        secondIcon = Icons.Rounded.Vaccines,
+                                        onSelect = { healthSubTab = it }
+                                    )
+                                    if (healthSubTab == 0) {
+                                        HealthScreen(
+                                            treatments = activeMedications,
+                                            appointments = appointments,
+                                            temperatures = temperatures,
+                                            onAddMedicationClick = {
+                                                editingMedication = null
+                                                checkProfileAndOpen("medication")
+                                            },
+                                            onEditMedicationClick = { med ->
+                                                editingMedication = med
+                                                activeDialog = "medication"
+                                            },
+                                            onDuplicateMedicationClick = { med ->
+                                                viewModel.duplicateMedication(med)
+                                                Toast.makeText(context, "Tratamiento duplicado", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onDeleteMedicationClick = { med ->
+                                                NotificationHelper.cancelReminder(context, med.id)
+                                                viewModel.deleteMedication(med)
+                                                Toast.makeText(context, "Tratamiento eliminado y recordatorios cancelados", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onAddAppointmentClick = {
+                                                editingAppointment = null
+                                                checkProfileAndOpen("appointment")
+                                            },
+                                            onEditAppointmentClick = { appt ->
+                                                editingAppointment = appt
+                                                activeDialog = "appointment"
+                                            },
+                                            onDuplicateAppointmentClick = { appt ->
+                                                viewModel.duplicateAppointment(appt)
+                                                Toast.makeText(context, "Turno duplicado", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onDeleteAppointmentClick = { appt ->
+                                                NotificationHelper.cancelReminder(context, appt.id)
+                                                viewModel.deleteAppointment(appt)
+                                                Toast.makeText(context, "Turno eliminado y alertas canceladas", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onAddTemperatureClick = {
+                                                editingTemperature = null
+                                                checkProfileAndOpen("temperature")
+                                            },
+                                            onEditTemperatureClick = { temp ->
+                                                editingTemperature = temp
+                                                activeDialog = "temperature"
+                                            },
+                                            onDuplicateTemperatureClick = { temp ->
+                                                viewModel.duplicateTemperature(temp)
+                                                Toast.makeText(context, "Temperatura duplicada", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onDeleteTemperatureClick = { temp ->
+                                                viewModel.deleteTemperature(temp)
+                                                Toast.makeText(context, "Temperatura eliminada", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    } else {
+                                        VaccinesScreen(
+                                            profile = profile,
+                                            vaccineRecords = vaccineRecords,
+                                            onSaveOfficialDose = { dose, status, appliedDate, lotNumber, healthCenter, notes ->
+                                                viewModel.saveOfficialVaccineDose(
+                                                    dose = dose,
+                                                    status = status,
+                                                    appliedDate = appliedDate,
+                                                    lotNumber = lotNumber,
+                                                    healthCenter = healthCenter,
+                                                    notes = notes
+                                                )
+                                                Toast.makeText(context, "Vacuna ${dose.name} actualizada", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onSaveCustomVaccine = { existing, name, doseLabel, appliedDate, status, lotNumber, healthCenter, protectsAgainst, notes ->
+                                                viewModel.saveCustomVaccine(
+                                                    existingRecord = existing,
+                                                    name = name,
+                                                    doseLabel = doseLabel,
+                                                    appliedDate = appliedDate,
+                                                    status = status,
+                                                    lotNumber = lotNumber,
+                                                    healthCenter = healthCenter,
+                                                    protectsAgainst = protectsAgainst,
+                                                    notes = notes
+                                                )
+                                                Toast.makeText(context, "Vacuna $name guardada", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onDeleteVaccineRecord = { rec ->
+                                                viewModel.deleteVaccineRecord(rec)
+                                                Toast.makeText(context, "Registro de vacuna eliminado", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
                                     }
-                                )
-                                NavigationTab.RUTINA -> RoutineScreen(
-                                    sleepRecords = sleepRecords,
-                                    mealRecords = mealRecords,
-                                    activityRecords = activityRecords,
-                                    onAddSleepClick = {
-                                        editingSleep = null
-                                        checkProfileAndOpen("sleep")
-                                    },
-                                    onEditSleepClick = { sleep ->
-                                        editingSleep = sleep
-                                        activeDialog = "sleep"
-                                    },
-                                    onDuplicateSleepClick = { sleep ->
-                                        viewModel.duplicateSleep(sleep)
-                                        Toast.makeText(context, "Registro de sueño duplicado", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onDeleteSleepClick = { sleep ->
-                                        viewModel.deleteSleep(sleep)
-                                        Toast.makeText(context, "Registro de sueño eliminado", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onAddMealClick = {
-                                        editingMeal = null
-                                        checkProfileAndOpen("meal")
-                                    },
-                                    onEditMealClick = { meal ->
-                                        editingMeal = meal
-                                        activeDialog = "meal"
-                                    },
-                                    onDuplicateMealClick = { meal ->
-                                        viewModel.duplicateMeal(meal)
-                                        Toast.makeText(context, "Comida duplicada", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onDeleteMealClick = { meal ->
-                                        viewModel.deleteMeal(meal)
-                                        Toast.makeText(context, "Comida eliminada", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onAddActivityClick = {
-                                        editingActivity = null
-                                        checkProfileAndOpen("activity")
-                                    },
-                                    onEditActivityClick = { act ->
-                                        editingActivity = act
-                                        activeDialog = "activity"
-                                    },
-                                    onDuplicateActivityClick = { act ->
-                                        viewModel.duplicateActivity(act)
-                                        Toast.makeText(context, "Actividad duplicada", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onDeleteActivityClick = { act ->
-                                        viewModel.deleteActivity(act)
-                                        Toast.makeText(context, "Actividad eliminada", Toast.LENGTH_SHORT).show()
+                                }
+                                NavigationTab.RUTINA -> {
+                                    if (isBabyModeActive) {
+                                        Column(modifier = Modifier.fillMaxSize()) {
+                                            PequeSubTabSwitcher(
+                                                selectedIndex = routineSubTab,
+                                                firstLabel = "Bebé (0–2a)",
+                                                firstIcon = Icons.Rounded.ChildFriendly,
+                                                secondLabel = "Rutina",
+                                                secondIcon = Icons.Rounded.Schedule,
+                                                onSelect = { routineSubTab = it }
+                                            )
+                                            if (routineSubTab == 0) {
+                                                BabyCareScreen(
+                                                    profile = profile,
+                                                    feedings = babyFeedings,
+                                                    extractions = milkExtractions,
+                                                    diaperCareRecords = diaperCareRecords,
+                                                    onAddFeedingClick = { defaultType ->
+                                                        editingBabyFeeding = null
+                                                        defaultBabyFeedingType = defaultType
+                                                        checkProfileAndOpen("baby_feeding")
+                                                    },
+                                                    onEditFeedingClick = { feeding ->
+                                                        editingBabyFeeding = feeding
+                                                        defaultBabyFeedingType = feeding.feedingType
+                                                        activeDialog = "baby_feeding"
+                                                    },
+                                                    onDeleteFeedingClick = { feeding ->
+                                                        viewModel.deleteBabyFeeding(feeding)
+                                                        Toast.makeText(context, "Toma eliminada", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    onAddExtractionClick = {
+                                                        editingMilkExtraction = null
+                                                        checkProfileAndOpen("milk_extraction")
+                                                    },
+                                                    onEditExtractionClick = { ext ->
+                                                        editingMilkExtraction = ext
+                                                        activeDialog = "milk_extraction"
+                                                    },
+                                                    onMarkExtractionConsumed = { ext ->
+                                                        viewModel.markMilkExtractionStatus(ext, "consumida")
+                                                        Toast.makeText(context, "Lote marcado como consumido", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    onDeleteExtractionClick = { ext ->
+                                                        viewModel.deleteMilkExtraction(ext)
+                                                        Toast.makeText(context, "Extracción eliminada", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    onAddDiaperCareClick = { category ->
+                                                        editingDiaperCare = null
+                                                        defaultDiaperCategory = category
+                                                        checkProfileAndOpen("diaper_care")
+                                                    },
+                                                    onEditDiaperCareClick = { rec ->
+                                                        editingDiaperCare = rec
+                                                        defaultDiaperCategory = rec.recordCategory
+                                                        activeDialog = "diaper_care"
+                                                    },
+                                                    onDeleteDiaperCareClick = { rec ->
+                                                        viewModel.deleteDiaperCare(rec)
+                                                        Toast.makeText(context, "Registro eliminado", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            } else {
+                                                RoutineScreen(
+                                                    sleepRecords = sleepRecords,
+                                                    mealRecords = mealRecords,
+                                                    activityRecords = activityRecords,
+                                                    onAddSleepClick = {
+                                                        editingSleep = null
+                                                        checkProfileAndOpen("sleep")
+                                                    },
+                                                    onEditSleepClick = { sleep ->
+                                                        editingSleep = sleep
+                                                        activeDialog = "sleep"
+                                                    },
+                                                    onDuplicateSleepClick = { sleep ->
+                                                        viewModel.duplicateSleep(sleep)
+                                                        Toast.makeText(context, "Registro de sueño duplicado", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    onDeleteSleepClick = { sleep ->
+                                                        viewModel.deleteSleep(sleep)
+                                                        Toast.makeText(context, "Registro de sueño eliminado", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    onAddMealClick = {
+                                                        editingMeal = null
+                                                        checkProfileAndOpen("meal")
+                                                    },
+                                                    onEditMealClick = { meal ->
+                                                        editingMeal = meal
+                                                        activeDialog = "meal"
+                                                    },
+                                                    onDuplicateMealClick = { meal ->
+                                                        viewModel.duplicateMeal(meal)
+                                                        Toast.makeText(context, "Comida duplicada", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    onDeleteMealClick = { meal ->
+                                                        viewModel.deleteMeal(meal)
+                                                        Toast.makeText(context, "Comida eliminada", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    onAddActivityClick = {
+                                                        editingActivity = null
+                                                        checkProfileAndOpen("activity")
+                                                    },
+                                                    onEditActivityClick = { act ->
+                                                        editingActivity = act
+                                                        activeDialog = "activity"
+                                                    },
+                                                    onDuplicateActivityClick = { act ->
+                                                        viewModel.duplicateActivity(act)
+                                                        Toast.makeText(context, "Actividad duplicada", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    onDeleteActivityClick = { act ->
+                                                        viewModel.deleteActivity(act)
+                                                        Toast.makeText(context, "Actividad eliminada", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        // Para niños mayores (o cuando el modo bebé está desactivado), cero opciones de bebé
+                                        RoutineScreen(
+                                            sleepRecords = sleepRecords,
+                                            mealRecords = mealRecords,
+                                            activityRecords = activityRecords,
+                                            onAddSleepClick = {
+                                                editingSleep = null
+                                                checkProfileAndOpen("sleep")
+                                            },
+                                            onEditSleepClick = { sleep ->
+                                                editingSleep = sleep
+                                                activeDialog = "sleep"
+                                            },
+                                            onDuplicateSleepClick = { sleep ->
+                                                viewModel.duplicateSleep(sleep)
+                                                Toast.makeText(context, "Registro de sueño duplicado", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onDeleteSleepClick = { sleep ->
+                                                viewModel.deleteSleep(sleep)
+                                                Toast.makeText(context, "Registro de sueño eliminado", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onAddMealClick = {
+                                                editingMeal = null
+                                                checkProfileAndOpen("meal")
+                                            },
+                                            onEditMealClick = { meal ->
+                                                editingMeal = meal
+                                                activeDialog = "meal"
+                                            },
+                                            onDuplicateMealClick = { meal ->
+                                                viewModel.duplicateMeal(meal)
+                                                Toast.makeText(context, "Comida duplicada", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onDeleteMealClick = { meal ->
+                                                viewModel.deleteMeal(meal)
+                                                Toast.makeText(context, "Comida eliminada", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onAddActivityClick = {
+                                                editingActivity = null
+                                                checkProfileAndOpen("activity")
+                                            },
+                                            onEditActivityClick = { act ->
+                                                editingActivity = act
+                                                activeDialog = "activity"
+                                            },
+                                            onDuplicateActivityClick = { act ->
+                                                viewModel.duplicateActivity(act)
+                                                Toast.makeText(context, "Actividad duplicada", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onDeleteActivityClick = { act ->
+                                                viewModel.deleteActivity(act)
+                                                Toast.makeText(context, "Actividad eliminada", Toast.LENGTH_SHORT).show()
+                                            }
+                                        )
                                     }
-                                )
+                                }
                                 NavigationTab.INFORMES -> ReportExportComponent(
                                     profile = profile,
                                     allGrowthRecords = growthRecords,
                                     allAppointments = appointments,
                                     allTemperatures = temperatures,
-                                    allTreatments = activeMedications
+                                    allTreatments = activeMedications,
+                                    allVaccines = vaccineRecords
                                 )
                             }
                         }
@@ -699,6 +929,15 @@ fun PequeCareApp(
                             showSettingsSheet = false
                             editingChildProfile = profile
                             activeDialog = "child_profile"
+                        },
+                        onToggleBabyTracking = { enabled ->
+                            viewModel.setBabyTrackingForActiveChild(enabled)
+                            Toast.makeText(
+                                context,
+                                if (enabled) "Seguimiento de Bebé (0–2 años) activado"
+                                else "Seguimiento de Bebé ocultado",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         },
                         onOpenReportsClick = {
                             showSettingsSheet = false
@@ -775,7 +1014,8 @@ fun PequeCareApp(
                             activeDialog = null
                             editingChildProfile = null
                         },
-                        onConfirm = { name, lastName, birthDate, gender, bloodType, allergies, pediatrician, phone, clinic ->
+                        onConfirm = { name, lastName, birthDate, gender, bloodType, allergies, pediatrician, phone, clinic, isBabyTrackingEnabled ->
+                            val isNew = editingChildProfile == null
                             viewModel.saveChildProfile(
                                 childId = editingChildProfile?.id,
                                 name = name,
@@ -786,11 +1026,17 @@ fun PequeCareApp(
                                 allergies = allergies,
                                 pediatricianName = pediatrician,
                                 pediatricianPhone = phone,
-                                clinicName = clinic
+                                clinicName = clinic,
+                                isBabyTrackingEnabled = isBabyTrackingEnabled
                             )
                             activeDialog = null
                             editingChildProfile = null
-                            Toast.makeText(context, "Perfil de $name guardado", Toast.LENGTH_SHORT).show()
+                            val msg = if (isNew && isBabyTrackingEnabled) {
+                                "Perfil de $name guardado • Modo Bebé (0–2 años) activado"
+                            } else {
+                                "Perfil de $name guardado"
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                         }
                     )
                 }
@@ -1093,6 +1339,146 @@ fun PequeCareApp(
                                 Toast.makeText(context, "Actividad registrada", Toast.LENGTH_SHORT).show()
                             }
                             editingActivity = null
+                            activeDialog = null
+                        }
+                    )
+                }
+                "baby_feeding" -> {
+                    val lastSide = babyFeedings.firstOrNull { it.feedingType == "lactancia" }?.breastSide
+                    val suggested = when (lastSide) {
+                        "izquierdo" -> "Pecho Derecho"
+                        "derecho" -> "Pecho Izquierdo"
+                        else -> null
+                    }
+                    AddBabyFeedingDialog(
+                        initialRecord = editingBabyFeeding,
+                        defaultFeedingType = defaultBabyFeedingType,
+                        suggestedNextBreast = suggested,
+                        onDismissRequest = {
+                            editingBabyFeeding = null
+                            activeDialog = null
+                        },
+                        onConfirm = { feedingType, date, time, breastSide, leftMin, rightMin, totalMin, amountMl, formulaBrand, notes ->
+                            if (editingBabyFeeding != null) {
+                                viewModel.updateBabyFeeding(
+                                    record = editingBabyFeeding!!,
+                                    feedingType = feedingType,
+                                    date = date,
+                                    time = time,
+                                    breastSide = breastSide,
+                                    leftDurationMinutes = leftMin,
+                                    rightDurationMinutes = rightMin,
+                                    totalDurationMinutes = totalMin,
+                                    amountMl = amountMl,
+                                    formulaBrand = formulaBrand,
+                                    notes = notes
+                                )
+                                Toast.makeText(context, "Toma actualizada", Toast.LENGTH_SHORT).show()
+                            } else {
+                                viewModel.addBabyFeeding(
+                                    feedingType = feedingType,
+                                    date = date,
+                                    time = time,
+                                    breastSide = breastSide,
+                                    leftDurationMinutes = leftMin,
+                                    rightDurationMinutes = rightMin,
+                                    totalDurationMinutes = totalMin,
+                                    amountMl = amountMl,
+                                    formulaBrand = formulaBrand,
+                                    notes = notes
+                                )
+                                Toast.makeText(context, "Toma registrada", Toast.LENGTH_SHORT).show()
+                            }
+                            editingBabyFeeding = null
+                            activeDialog = null
+                        }
+                    )
+                }
+                "milk_extraction" -> {
+                    AddMilkExtractionDialog(
+                        initialRecord = editingMilkExtraction,
+                        onDismissRequest = {
+                            editingMilkExtraction = null
+                            activeDialog = null
+                        },
+                        onConfirm = { date, time, side, leftMl, rightMl, durationMin, storageLocation, status, notes ->
+                            if (editingMilkExtraction != null) {
+                                viewModel.updateMilkExtraction(
+                                    record = editingMilkExtraction!!,
+                                    date = date,
+                                    time = time,
+                                    side = side,
+                                    leftAmountMl = leftMl,
+                                    rightAmountMl = rightMl,
+                                    durationMinutes = durationMin,
+                                    storageLocation = storageLocation,
+                                    status = status,
+                                    notes = notes
+                                )
+                                Toast.makeText(context, "Extracción actualizada", Toast.LENGTH_SHORT).show()
+                            } else {
+                                viewModel.addMilkExtraction(
+                                    date = date,
+                                    time = time,
+                                    side = side,
+                                    leftAmountMl = leftMl,
+                                    rightAmountMl = rightMl,
+                                    durationMinutes = durationMin,
+                                    storageLocation = storageLocation,
+                                    status = status,
+                                    notes = notes
+                                )
+                                Toast.makeText(context, "Extracción guardada en Banco de Leche", Toast.LENGTH_SHORT).show()
+                            }
+                            editingMilkExtraction = null
+                            activeDialog = null
+                        }
+                    )
+                }
+                "diaper_care" -> {
+                    AddDiaperCareDialog(
+                        initialRecord = editingDiaperCare,
+                        defaultCategory = defaultDiaperCategory,
+                        onDismissRequest = {
+                            editingDiaperCare = null
+                            activeDialog = null
+                        },
+                        onConfirm = { recordCategory, date, time, diaperType, stoolColor, stoolConsistency, rashPresent, careSubtype, durationMin, notes ->
+                            if (editingDiaperCare != null) {
+                                viewModel.updateDiaperCare(
+                                    record = editingDiaperCare!!,
+                                    recordCategory = recordCategory,
+                                    date = date,
+                                    time = time,
+                                    diaperType = diaperType,
+                                    stoolColor = stoolColor,
+                                    stoolConsistency = stoolConsistency,
+                                    rashPresent = rashPresent,
+                                    careSubtype = careSubtype,
+                                    durationMinutes = durationMin,
+                                    notes = notes
+                                )
+                                Toast.makeText(context, "Registro actualizado", Toast.LENGTH_SHORT).show()
+                            } else {
+                                viewModel.addDiaperCare(
+                                    recordCategory = recordCategory,
+                                    date = date,
+                                    time = time,
+                                    diaperType = diaperType,
+                                    stoolColor = stoolColor,
+                                    stoolConsistency = stoolConsistency,
+                                    rashPresent = rashPresent,
+                                    careSubtype = careSubtype,
+                                    durationMinutes = durationMin,
+                                    notes = notes
+                                )
+                                Toast.makeText(
+                                    context,
+                                    if (recordCategory == "panal") "Cambio de pañal registrado" else "Cuidado registrado",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            editingDiaperCare = null
                             activeDialog = null
                         }
                     )
@@ -1428,6 +1814,71 @@ fun PequeCareApp(
                     onRetryCheck = { viewModel.checkForAppUpdates(silent = false) },
                     onDismiss = { viewModel.dismissUpdateDialog() }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PequeSubTabSwitcher(
+    selectedIndex: Int,
+    firstLabel: String,
+    firstIcon: ImageVector,
+    secondLabel: String,
+    secondIcon: ImageVector,
+    onSelect: (Int) -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf(
+                Triple(0, firstLabel, firstIcon),
+                Triple(1, secondLabel, secondIcon)
+            ).forEach { tabItem ->
+                val index = tabItem.first
+                val label = tabItem.second
+                val icon = tabItem.third
+                val isSelected = selectedIndex == index
+                Surface(
+                    onClick = { onSelect(index) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface.copy(alpha = 0f),
+                    shadowElevation = if (isSelected) 1.dp else 0.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        androidx.compose.foundation.layout.Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }

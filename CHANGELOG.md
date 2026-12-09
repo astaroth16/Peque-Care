@@ -8,6 +8,22 @@ Todos los cambios notables en este proyecto serán documentados en este archivo.
 
 ---
 
+## [3.0] - 2026-12-09
+### Añadido
+- **Carnet de Vacunación (Calendario Nacional de Argentina 2026):** Seguimiento completo de dosis obligatorias y regionales (Recién nacido a 11 años) basado en `argentina.gob.ar/salud/vacunas`, incluyendo la actualización 2026 de la 2.ª dosis de Triple Viral a los 15–18 meses para nacidos desde el 01/07/2024, alertas de dosis pendientes por edad, registro de lote/vacunatorio, vacunas adicionales e integración en el **Informe Pediátrico A4 y WhatsApp**.
+- **Seguimiento de Bebés (0 a 2 años) — Modo Bebé Inteligente:**
+  - **Oculto por defecto:** Se activa automáticamente solo en el primer registro cuando el bebé tiene entre 0 y 24 meses, evitando saturar la app para padres de niños más grandes (con control manual para ocultar o reactivar cuando el bebé crezca).
+  - **Lactancia materna:** Cronómetro dual en vivo por pecho (izquierdo/derecho) y sugerencia automática del siguiente pecho.
+  - **Fórmula y leches:** Registro en ml con accesos rápidos, leche materna en mamadera, fórmula infantil y alimentación mixta.
+  - **Extracción y Banco de Leche Materna:** Registro por lado con cálculo automático de vencimiento según guías SAP/MinSal (ambiente, heladera, congelador y freezer -18 °C), guía desplegable de conservación y marcado rápido como consumida.
+  - **Pañales y cuidados del recién nacido:** Conteo de pañales mojados con meta diaria SAP (≥ 6/día), color y consistencia de deposiciones, alerta de dermatitis, Vitamina D, baño, cordón umbilical, tiempo boca abajo (*tummy time*), cólicos e hitos.
+
+### Modificado
+- **Base de Datos Room v4 y Respaldo Cifrado Drive v4:** Migración segura `MIGRATION_3_4` y sincronización completa de vacunas, lactancia, extracciones y pañales en copias cifradas AES-256-GCM de Google Drive.
+- **Compatibilidad con Gradle 9.9.3 y AGP 9.5.3:** Migración completa del sistema de compilación a **Gradle 9.9.3**, **Android Gradle Plugin 9.5.3** (Kotlin integrado nativamente), **Kotlin 2.5.0**, **KSP 2.3.15** y **Room 2.8.5**.
+
+---
+
 ## [2.1] - 2026-12-02
 ### Corregido
 - **Respaldo Familiar en Google Drive (`0 perfiles`):** Se corrigió la sobrescritura automática que ocurría al iniciar sesión en un dispositivo nuevo sin perfiles. Ahora `BackupWorker` respeta un retraso inicial (`setInitialDelay`) y bloquea estrictamente cualquier subida desde una base de datos vacía.

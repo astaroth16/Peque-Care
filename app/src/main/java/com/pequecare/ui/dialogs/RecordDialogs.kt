@@ -21,9 +21,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.rounded.ChildFriendly
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,6 +79,7 @@ import com.pequecare.service.SleepTrackerService
 import com.pequecare.ui.components.PequeDatePickerField
 import com.pequecare.ui.components.PequeFrequencyPicker
 import com.pequecare.ui.components.PequeTimePickerField
+import com.pequecare.util.BabyCareGuidelines
 import com.pequecare.util.BatteryOptimizationHelper
 import kotlinx.coroutines.delay
 import java.time.LocalTime
@@ -97,18 +100,41 @@ fun RegisterChildDialog(
         allergies: String,
         pediatrician: String,
         phone: String,
-        clinic: String
+        clinic: String,
+        isBabyTrackingEnabled: Boolean
     ) -> Unit
 ) {
+    val defaultOlderDate = remember { LocalDate.now().minusYears(3).toString() }
     var name by remember(initialProfile) { mutableStateOf(initialProfile?.name ?: "") }
     var lastName by remember(initialProfile) { mutableStateOf(initialProfile?.lastName ?: "") }
-    var birthDate by remember(initialProfile) { mutableStateOf(initialProfile?.birthDate ?: "2024-01-15") }
+    var birthDate by remember(initialProfile) { mutableStateOf(initialProfile?.birthDate ?: defaultOlderDate) }
     var gender by remember(initialProfile) { mutableStateOf(initialProfile?.gender ?: "female") }
     var bloodType by remember(initialProfile) { mutableStateOf(initialProfile?.bloodType ?: "O+") }
     var allergies by remember(initialProfile) { mutableStateOf(initialProfile?.allergies ?: "") }
     var pediatrician by remember(initialProfile) { mutableStateOf(initialProfile?.pediatricianName ?: "") }
     var phone by remember(initialProfile) { mutableStateOf(initialProfile?.pediatricianPhone ?: "") }
     var clinic by remember(initialProfile) { mutableStateOf(initialProfile?.clinicName ?: "") }
+
+    val isEligibleBabyAge = remember(birthDate) {
+        BabyCareGuidelines.isEligibleForAutoBabyTracking(birthDate)
+    }
+    var babyTrackingEnabled by remember(initialProfile) {
+        mutableStateOf(initialProfile?.isBabyTrackingEnabled ?: false)
+    }
+
+    // En el primer registro, se activa automáticamente solo si el bebé tiene entre 0 y 24 meses;
+    // para niños más grandes permanece oculto y desactivado por defecto.
+    LaunchedEffect(birthDate, initialProfile) {
+        if (initialProfile == null) {
+            babyTrackingEnabled = BabyCareGuidelines.isEligibleForAutoBabyTracking(birthDate)
+        }
+    }
+
+    val showBabyTrackingCard = if (initialProfile == null) {
+        isEligibleBabyAge
+    } else {
+        initialProfile.isBabyTrackingEnabled || isEligibleBabyAge
+    }
 
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -145,6 +171,53 @@ fun RegisterChildDialog(
                     selectedDate = birthDate,
                     onDateSelected = { birthDate = it }
                 )
+
+                if (showBabyTrackingCard) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = RosePrimary.copy(alpha = 0.09f),
+                        border = BorderStroke(1.dp, RosePrimary.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChildFriendly,
+                                contentDescription = null,
+                                tint = RosePrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (babyTrackingEnabled)
+                                        "Modo Bebé (0–2 años) activado"
+                                    else
+                                        "Seguimiento de Bebé (0–2 años)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (initialProfile == null)
+                                        "Detectamos un bebé de 0 a 2 años. Incluye lactancia, fórmula, extracción y pañales."
+                                    else
+                                        "Activa o oculta la sección de lactancia, fórmula, banco de leche y pañales.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = babyTrackingEnabled,
+                                onCheckedChange = { babyTrackingEnabled = it }
+                            )
+                        }
+                    }
+                }
 
                 Text("Género:", style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -201,7 +274,18 @@ fun RegisterChildDialog(
             Button(
                 onClick = {
                     if (name.isNotBlank() && birthDate.isNotBlank()) {
-                        onConfirm(name, lastName, birthDate, gender, bloodType, allergies, pediatrician, phone, clinic)
+                        onConfirm(
+                            name,
+                            lastName,
+                            birthDate,
+                            gender,
+                            bloodType,
+                            allergies,
+                            pediatrician,
+                            phone,
+                            clinic,
+                            babyTrackingEnabled
+                        )
                     }
                 },
                 enabled = name.isNotBlank() && birthDate.isNotBlank(),

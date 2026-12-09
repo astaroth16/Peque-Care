@@ -1,10 +1,10 @@
 {
-  "versionName": "2.1",
-  "versionCode": 7,
-  "releaseName": "PequeCare v2.1 — Corrección Crítica de Respaldos en Google Drive",
-  "releaseNotes": "• Corregido el problema de sobrescritura con 0 perfiles al iniciar sesión en un dispositivo nuevo.\n• Protección estricta en BackupWorker (retraso inicial + bloqueo de subidas desde bases vacías).\n• Detección automática de respaldos existentes en Google Drive al iniciar sesión en un equipo nuevo.\n• Sanitización de respaldos legacy, integridad referencial estricta y confirmación con conteo verificado de perfiles y registros.",
-  "apkUrl": "https://github.com/astaroth16/Peque-Care/releases/download/v2.1/PequeCare-v2.1.apk",
-  "apkSizeBytes": 67564628,
-  "htmlUrl": "https://github.com/astaroth16/Peque-Care/releases/tag/v2.1",
-  "publishedAt": "2026-12-02T20:55:00-03:00"
+  "versionName": "3.0",
+  "versionCode": 9,
+  "releaseName": "PequeCare v3.0 — Carnet de Vacunación (AR 2026) y Seguimiento de Bebés (0–2 años)",
+  "releaseNotes": "• Nuevo Carnet de Vacunación basado en el Calendario Nacional de Argentina 2026 (argentina.gob.ar/salud/vacunas), con alertas por edad, vacunas adicionales e integración en el Informe Pediátrico A4 y WhatsApp.\n• Nueva sección de Seguimiento de Bebés (0–2 años): lactancia materna con cronómetro dual, fórmula/leches en ml, Banco de Leche Materna con vencimientos automáticos SAP y pañales/cuidados del recién nacido.\n• Modo Bebé oculto por defecto: se activa automáticamente solo en el primer registro de bebés de 0 a 24 meses para no recargar la app en niños más grandes.\n• Base de datos Room v4 (MIGRATION_3_4) con respaldo cifrado AES-256-GCM en Google Drive.\n• Compatibilidad completa con Gradle 9.9.3, AGP 9.5.3, Kotlin 2.5.0, KSP 2.3.15 y Room 2.8.5.",
+  "apkUrl": "https://github.com/astaroth16/Peque-Care/releases/download/v3.0/PequeCare-v3.0.apk",
+  "apkSizeBytes": 69514097,
+  "htmlUrl": "https://github.com/astaroth16/Peque-Care/releases/tag/v3.0",
+  "publishedAt": "2026-12-09T19:27:00-03:00"
 }
